@@ -119,7 +119,6 @@
  "Was just reset": "Reset appena avvenuto",
  "Resets %1": "Reset %1",
  "Reading logs …": "Lettura dei log…",
- "Session, last 24 hours": "Sessione, ultime 24 ore",
  "The history fills up from now on with every update.": "Da ora la cronologia si riempie a ogni aggiornamento.",
  "Time": "Ora",
  "Segment": "Segmento",
@@ -229,5 +228,8 @@
  "Next chance: %1": "Prossima occasione: %1",
  "The week needs to run for at least one day first.": "La settimana deve essere iniziata da almeno un giorno.",
  "At your pace, the week will be nearly full by the reset anyway.": "Al tuo ritmo la settimana sarà comunque quasi esaurita prima del reset.",
- "At your pace, about %1 of the week would expire unused.": "Quota della settimana che scadrebbe inutilizzata al tuo ritmo: circa %1."
+ "At your pace, about %1 of the week would expire unused.": "Quota della settimana che scadrebbe inutilizzata al tuo ritmo: circa %1.",
+ "%1 h": "%1 ore",
+ "Session history": "Cronologia della sessione",
+ "Session, daily peak": "Sessione, massimo giornaliero"
 }

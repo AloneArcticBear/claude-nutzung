@@ -119,7 +119,6 @@
  "Was just reset": "Zojuist gereset",
  "Resets %1": "Reset %1",
  "Reading logs …": "Logs lezen…",
- "Session, last 24 hours": "Sessie, afgelopen 24 uur",
  "The history fills up from now on with every update.": "Het verloop wordt vanaf nu bij elke vernieuwing aangevuld.",
  "Time": "Tijd",
  "Segment": "Segment",
@@ -229,5 +228,8 @@
  "Next chance: %1": "Volgende kans: %1",
  "The week needs to run for at least one day first.": "De week moet eerst minstens één dag lopen.",
  "At your pace, the week will be nearly full by the reset anyway.": "In jouw tempo is de week bij de reset toch al bijna vol.",
- "At your pace, about %1 of the week would expire unused.": "In jouw tempo verloopt ongeveer %1 van de week ongebruikt."
+ "At your pace, about %1 of the week would expire unused.": "In jouw tempo verloopt ongeveer %1 van de week ongebruikt.",
+ "%1 h": "%1 uur",
+ "Session history": "Verloop van de sessie",
+ "Session, daily peak": "Sessie, hoogste stand per dag"
 }

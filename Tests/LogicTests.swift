@@ -31,6 +31,7 @@ enum LogicTests {
         updates()
         english()
         leftover()
+        sessionLine()
         languages()
         MainActor.assumeIsolated { languageChoice(); ownIdeas() }
         exit(failures == 0 ? 0 : 1)
@@ -255,6 +256,24 @@ enum LogicTests {
         settings.ideas = Leftover.ideas
         check(!settings.hasOwnIdeas, "Aufträge: ohne Änderung folgen sie der Sprache")
         settings.resetIdeas()
+    }
+
+    static func sessionLine() {
+        // 30 Tage im Minutentakt: Sitzungen von 5 Stunden, die bis 90 % steigen, mit einer Lücke von 2 Stunden.
+        let points = (0..<43_200).filter { !(20_000..<20_120).contains($0) }.map { minute in
+            HistoryPoint(date: after(Double(minute - 43_200)), session: Double(minute % 300) * 0.3, week: nil)
+        }
+        for hours in LinePoint.spans {
+            let line = LinePoint.make(points, hours: hours, now: now)
+            check(!line.isEmpty && line.count <= 1300 && zip(line, line.dropFirst()).allSatisfy { $0.date < $1.date }
+                    && line.allSatisfy { $0.date > after(Double(-hours * 60)) }, "Verlauf \(hours) h: \(line.count) Punkte in Reihenfolge")
+            let peaks = zip(line, line.dropFirst()).filter { $1.percent < $0.percent }.map(\.0.percent)
+            check(peaks.count >= hours / 5 - 1 && peaks.allSatisfy { $0 > 89 || hours == 720 && $0 > 5 }, "Verlauf \(hours) h: Resets und Höchstwerte bleiben")
+        }
+        check(Set(LinePoint.make(points, hours: 720, now: now).map(\.segment)) == [0, 1], "Verlauf: Lücke trennt die Linie")
+        let peaks = LinePoint.dailyPeaks(points, days: 30, now: now)
+        check(peaks.count == 30 && peaks.dropLast().allSatisfy { $0.percent > 89 } && peaks.last?.date == Calendar.current.startOfDay(for: now), "Verlauf 30 Tage: Höchststand je Tag")
+        check(LinePoint.make([], hours: 24, now: now).isEmpty, "Verlauf: ohne Daten leer")
     }
 
     static func leftover() {

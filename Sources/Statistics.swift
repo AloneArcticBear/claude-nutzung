@@ -32,6 +32,55 @@ enum History {
     }
 }
 
+/// Verlauf der Sitzung als Linie für das Diagramm.
+struct LinePoint: Identifiable, Equatable {
+    let date: Date
+    let percent: Double
+    let segment: Int
+    var id: Date { date }
+
+    /// Zur Wahl stehende Zeitspannen in Stunden.
+    static let spans = [6, 24, 7 * 24, 30 * 24]
+
+    /// Höchster Stand jedes Tages. Über 30 Tage wäre eine Linie nicht mehr lesbar.
+    static func dailyPeaks(_ history: [HistoryPoint], days: Int, now: Date) -> [LinePoint] {
+        let calendar = Calendar.current, today = calendar.startOfDay(for: now)
+        let start = calendar.date(byAdding: .day, value: 1 - days, to: today) ?? today
+        return Dictionary(grouping: history.filter { $0.date >= start && $0.date <= now }) { calendar.startOfDay(for: $0.date) }
+            .map { day, points in LinePoint(date: day, percent: points.map(\.session).max() ?? 0, segment: 0) }
+            .sorted { $0.date < $1.date }
+    }
+
+    /// Lücken über 45 Minuten (Mac aus) werden nicht mit einer Linie überbrückt.
+    /// Lange Zeitspannen werden ausgedünnt. Höchstwerte und Resets bleiben dabei erhalten.
+    static func make(_ history: [HistoryPoint], hours: Int, now: Date) -> [LinePoint] {
+        let span = Double(hours) * 3600, start = now.addingTimeInterval(-span), width = span / 300
+        var result: [LinePoint] = []
+        var group: [LinePoint] = []
+        var segment = 0
+        var previous: HistoryPoint?
+        func slot(_ date: Date) -> Int { Int(date.timeIntervalSince(start) / width) }
+        func finish() {
+            guard let first = group.first, let last = group.last, let top = group.max(by: { $0.percent < $1.percent }) else { return }
+            for point in [first, top, last] where result.last.map({ $0.date < point.date }) ?? true { result.append(point) }
+            group = []
+        }
+        for point in history where point.date > start && point.date <= now {
+            var isNew = false
+            if let previous {
+                let isGap = point.date.timeIntervalSince(previous.date) > 45 * 60
+                if isGap { segment += 1 }
+                isNew = isGap || point.session < previous.session || slot(point.date) != slot(previous.date)
+            }
+            if isNew { finish() }
+            group.append(LinePoint(date: point.date, percent: point.session, segment: segment))
+            previous = point
+        }
+        finish()
+        return result
+    }
+}
+
 /// Kennung für Nutzung ohne Projektordner. Sie steht so auch in den abgeglichenen Dateien.
 let noProject = "Ohne Projekt"
 

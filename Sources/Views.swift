@@ -47,6 +47,12 @@ final class ViewState: ObservableObject {
     @Published var page: StatisticsPage = .overview
     /// Tage, 0 steht für die Monatsansicht.
     @Published var range = 7
+    @Published var historyHours: Int {
+        didSet {
+            UserDefaults.standard.set(historyHours, forKey: "historyHours")
+            selectedTime = nil
+        }
+    }
     @Published var settingsPage: SettingsPage = .display
     @Published var shortcutFailed = false
     @Published var showsIdeas = false
@@ -59,7 +65,11 @@ final class ViewState: ObservableObject {
     @Published var selectedMonth: String?
     var exportCSV: () -> Void = {}
 
-    init(tab: Tab = .limits) { self.tab = tab }
+    init(tab: Tab = .limits) {
+        self.tab = tab
+        let hours = UserDefaults.standard.integer(forKey: "historyHours")
+        historyHours = LinePoint.spans.contains(hours) ? hours : 24
+    }
 }
 
 struct UsageView: View {
@@ -420,25 +430,6 @@ struct StatisticsView: View {
 
     // MARK: Verlauf der Sitzung
 
-    private struct LinePoint: Identifiable {
-        let date: Date
-        let percent: Double
-        let segment: Int
-        var id: Date { date }
-    }
-
-    /// Lücken über 45 Minuten (Mac aus) werden nicht mit einer Linie überbrückt.
-    private var linePoints: [LinePoint] {
-        let start = Date().addingTimeInterval(-86_400)
-        var segment = 0
-        var previous: Date?
-        return store.history.filter { $0.date > start }.map { point in
-            if let previous, point.date.timeIntervalSince(previous) > 45 * 60 { segment += 1 }
-            previous = point.date
-            return LinePoint(date: point.date, percent: point.session, segment: segment)
-        }
-    }
-
     private var lineStyle: AnyShapeStyle {
         showsGradient
             ? AnyShapeStyle(LinearGradient(stops: UsageGradient.stops, startPoint: .bottom, endPoint: .top))
@@ -447,33 +438,58 @@ struct StatisticsView: View {
 
     @ViewBuilder
     private var sessionHistory: some View {
-        let points = linePoints
+        let now = Date(), hours = state.historyHours
+        let isDaily = hours > 7 * 24
+        let points = isDaily ? LinePoint.dailyPeaks(store.history, days: hours / 24, now: now)
+            : LinePoint.make(store.history, hours: hours, now: now)
+        let today = Calendar.current.startOfDay(for: now)
+        let first = isDaily ? Calendar.current.date(byAdding: .day, value: 1 - hours / 24, to: today) ?? today
+            : now.addingTimeInterval(-Double(hours) * 3600)
+        let last = isDaily ? Calendar.current.date(byAdding: .day, value: 1, to: today) ?? now : now
         let selected = state.selectedTime.flatMap { time in
-            points.min { abs($0.date.timeIntervalSince(time)) < abs($1.date.timeIntervalSince(time)) }
+            isDaily ? points.first { $0.date == Calendar.current.startOfDay(for: time) }
+                : points.min { abs($0.date.timeIntervalSince(time)) < abs($1.date.timeIntervalSince(time)) }
         }
-        header(tr("Sitzung, letzte 24 Stunden", "Session, last 24 hours"), detail: selected.map {
-            "\($0.date.formatted(Date.FormatStyle(locale: appLocale).hour().minute())): \(percentText($0.percent))"
+        Picker(tr("Zeitraum", "Period"), selection: $state.historyHours) {
+            ForEach(LinePoint.spans, id: \.self) { span in
+                Text(span <= 24 ? tr("\(span) Std.", "\(span) h") : tr("\(span / 24) Tage", "\(span / 24) days")).tag(span)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+        header(isDaily ? tr("Sitzung, höchster Stand pro Tag", "Session, daily peak") : tr("Sitzungsverlauf", "Session history"), detail: selected.map { point in
+            let time = Date.FormatStyle(locale: appLocale).hour().minute()
+            let format = isDaily ? Date.FormatStyle(locale: appLocale).weekday(.abbreviated).day().month(.abbreviated)
+                : hours > 24 ? time.day().month(.abbreviated) : time
+            return "\(point.date.formatted(format)): \(percentText(point.percent))"
         })
-        if points.count < 2 {
+        if points.count < (isDaily ? 1 : 2) {
             Text(tr("Der Verlauf füllt sich ab jetzt mit jeder Aktualisierung.", "The history fills up from now on with every update."))
                 .font(.caption).foregroundStyle(.secondary)
         } else {
             Chart {
-                ForEach(points) { point in
+                ForEach(isDaily ? points : []) { point in
+                    BarMark(x: .value(tr("Tag", "Day"), point.date, unit: .day), y: .value(tr("Prozent", "Percent"), point.percent), width: .fixed(6))
+                        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 3, topTrailingRadius: 3))
+                        .foregroundStyle((showsGradient ? Color(nsColor: UsageGradient.color(point.percent)) : color)
+                            .opacity(selected == nil || selected == point ? 1 : 0.4))
+                }
+                ForEach(isDaily ? [] : points) { point in
                     LineMark(x: .value(tr("Zeit", "Time"), point.date), y: .value(tr("Prozent", "Percent"), point.percent),
                              series: .value(tr("Abschnitt", "Segment"), point.segment))
                         .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                         .foregroundStyle(lineStyle)
                         .alignsMarkStylesWithPlotArea()
                 }
-                if let selected {
+                if !isDaily, let selected {
                     RuleMark(x: .value(tr("Zeit", "Time"), selected.date)).foregroundStyle(Color.secondary.opacity(0.4))
                     PointMark(x: .value(tr("Zeit", "Time"), selected.date), y: .value(tr("Prozent", "Percent"), selected.percent))
                         .symbolSize(64)
                         .foregroundStyle(showsGradient ? Color(nsColor: UsageGradient.color(selected.percent)) : color)
                 }
             }
-            .chartXScale(domain: Date().addingTimeInterval(-86_400)...Date())
+            .chartXScale(domain: first...last)
             .chartYScale(domain: 0...100)
             .chartYAxis {
                 AxisMarks(values: [0, 50, 100]) { value in
@@ -482,8 +498,16 @@ struct StatisticsView: View {
                 }
             }
             .chartXAxis {
-                AxisMarks(values: .stride(by: .hour, count: 6)) { _ in
-                    AxisValueLabel(format: Date.FormatStyle(locale: appLocale).hour().minute())
+                if hours <= 24 {
+                    AxisMarks(values: .stride(by: .hour, count: hours == 24 ? 6 : 2)) { _ in
+                        AxisValueLabel(format: Date.FormatStyle(locale: appLocale).hour().minute())
+                    }
+                } else {
+                    AxisMarks(values: .stride(by: .day, count: isDaily ? 7 : 1)) { _ in
+                        AxisValueLabel(format: isDaily
+                            ? Date.FormatStyle(locale: appLocale).day().month(.twoDigits)
+                            : Date.FormatStyle(locale: appLocale).weekday(.abbreviated))
+                    }
                 }
             }
             .chartXSelection(value: $state.selectedTime)

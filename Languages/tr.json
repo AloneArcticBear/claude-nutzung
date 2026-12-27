@@ -119,7 +119,6 @@
  "Was just reset": "Az önce sıfırlandı",
  "Resets %1": "Sıfırlanma: %1",
  "Reading logs …": "Kayıtlar okunuyor…",
- "Session, last 24 hours": "Oturum, son 24 saat",
  "The history fills up from now on with every update.": "Geçmiş, bundan sonra her güncellemeyle dolacak.",
  "Time": "Zaman",
  "Segment": "Bölüm",
@@ -229,5 +228,8 @@
  "Next chance: %1": "Sonraki fırsat: %1",
  "The week needs to run for at least one day first.": "Önce haftanın en az bir günü geçmelidir.",
  "At your pace, the week will be nearly full by the reset anyway.": "Bu hızla hafta, sıfırlanmaya kadar zaten neredeyse dolacak.",
- "At your pace, about %1 of the week would expire unused.": "Bu hızla haftanın kullanılmadan kalacak kısmı: yaklaşık %1."
+ "At your pace, about %1 of the week would expire unused.": "Bu hızla haftanın kullanılmadan kalacak kısmı: yaklaşık %1.",
+ "%1 h": "%1 sa",
+ "Session history": "Oturum geçmişi",
+ "Session, daily peak": "Oturum, günün en yüksek değeri"
 }
