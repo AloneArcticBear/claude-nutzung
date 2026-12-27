@@ -237,5 +237,6 @@
  "The Mac clock is accurate.": "Macの時計は正確です。",
  "The Mac clock is fast by %1": "Macの時計は%1進んでいます",
  "The Mac clock is slow by %1": "Macの時計は%1遅れています",
- "%1 left": "残り%1"
+ "%1 left": "残り%1",
+ "Full %1": "%1に上限到達"
 }

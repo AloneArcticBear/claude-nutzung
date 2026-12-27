@@ -231,6 +231,11 @@ enum LogicTests {
 
     static func english() {
         check(changeText(340, comparedTo: 100) == "3,4-mal so viel wie" && changeText(5, comparedTo: 0) == nil, "Vergleichstext")
+        let lines = Forecast.fullAt(after(47)).lines(now: now)
+        check(lines.count == 4 && lines[0].hasPrefix("Bei diesem Tempo ") && lines[0].hasSuffix(" voll · noch 47 Min.") && lines[3].hasPrefix("Voll ")
+                && lines[3].hasSuffix(" · noch 47 Min."), "Restzeit bis zum vollen Limit")
+        check(Forecast.fullAt(after(-1)).lines(now: now).allSatisfy { !$0.contains("noch") } && Forecast.reached.lines(now: now) == ["Limit erreicht"],
+              "Keine Restzeit, wenn das Limit voll oder der Zeitpunkt vorbei ist")
         check(remainingTime(until: after(47), now: now) == "47 Min." && remainingTime(until: after(106.2), now: now) == "1 Std., 47 Min."
                 && remainingTime(until: after(120), now: now) == "2 Std." && remainingTime(until: after(0), now: now) == nil, "Restzeit in Stunden und Minuten")
         check(remainingTime(until: after(5 * 1440 + 18 * 60 + 40), now: now)?.contains("18 Std.") == true && remainingTime(until: after(5 * 1440 + 18 * 60 + 40), now: now)?.contains("Min.") == false, "Restzeit ab einem Tag ohne Minuten")

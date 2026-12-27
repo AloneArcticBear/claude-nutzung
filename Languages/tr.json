@@ -237,5 +237,6 @@
  "The Mac clock is accurate.": "Mac saati doğru.",
  "The Mac clock is fast by %1": "Mac saati ileri: %1",
  "The Mac clock is slow by %1": "Mac saati geri: %1",
- "%1 left": "%1 kaldı"
+ "%1 left": "%1 kaldı",
+ "Full %1": "Dolma zamanı: %1"
 }

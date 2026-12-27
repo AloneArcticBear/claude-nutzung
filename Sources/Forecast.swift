@@ -43,6 +43,15 @@ enum Forecast: Equatable {
         }
     }
 
+    /// Mit Restzeit bis zum vollen Limit, die längste Fassung zuerst. Das Fenster nimmt die erste, die in eine Zeile passt.
+    func lines(now: Date = NetworkClock.now) -> [String] {
+        guard case .fullAt(let date) = self, let rest = remainingTime(until: date, now: now) else { return [text] }
+        let left = " · " + tr("noch \(rest)", "\(rest) left")
+        let long = relativeTime(date, now: now), short = relativeTime(date, now: now, shortDay: true)
+        return [tr("Bei diesem Tempo \(long) voll", "At this pace, full \(long)"), tr("Bei diesem Tempo \(short) voll", "At this pace, full \(short)"),
+                tr("Voll \(long)", "Full \(long)"), tr("Voll \(short)", "Full \(short)")].map { $0 + left }
+    }
+
     /// Sitzung: Tempo der letzten Stunde. Alle anderen Fenster: Durchschnitt seit Wochenbeginn oder Sonder-Reset.
     static func make(for window: UsageWindow, history: [HistoryPoint], now: Date) -> Forecast? {
         guard let reset = window.resetsAt, reset > now, window.id != "extra_usage" else { return nil }

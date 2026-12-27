@@ -237,5 +237,6 @@
  "The Mac clock is accurate.": "O relógio do Mac está certo.",
  "The Mac clock is fast by %1": "O relógio do Mac está adiantado: %1",
  "The Mac clock is slow by %1": "O relógio do Mac está atrasado: %1",
- "%1 left": "faltam %1"
+ "%1 left": "faltam %1",
+ "Full %1": "Acaba %1"
 }

@@ -364,7 +364,14 @@ struct WindowRow: View {
         if forecast == .lastsUntilReset {
             Text(forecast.text).font(.caption).foregroundStyle(.secondary)
         } else {
-            Label(forecast.text, systemImage: "hourglass").font(.caption).fontWeight(.medium)
+            TimelineView(.periodic(from: .now, by: 10)) { _ in
+                ViewThatFits(in: .horizontal) {
+                    ForEach(Array(forecast.lines().enumerated()), id: \.offset) { _, line in
+                        Label(line, systemImage: "hourglass").lineLimit(1)
+                    }
+                }
+            }
+            .font(.caption).fontWeight(.medium)
         }
     }
 

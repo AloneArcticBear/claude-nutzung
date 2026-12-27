@@ -237,5 +237,6 @@
  "The Mac clock is accurate.": "De klok van de Mac loopt gelijk.",
  "The Mac clock is fast by %1": "De klok van de Mac loopt voor: %1",
  "The Mac clock is slow by %1": "De klok van de Mac loopt achter: %1",
- "%1 left": "nog %1"
+ "%1 left": "nog %1",
+ "Full %1": "Vol %1"
 }

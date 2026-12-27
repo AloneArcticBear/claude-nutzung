@@ -237,5 +237,6 @@
  "The Mac clock is accurate.": "Zegar Maca działa dokładnie.",
  "The Mac clock is fast by %1": "Zegar Maca się spieszy: %1",
  "The Mac clock is slow by %1": "Zegar Maca się spóźnia: %1",
- "%1 left": "za %1"
+ "%1 left": "za %1",
+ "Full %1": "Wyczerpie się %1"
 }
