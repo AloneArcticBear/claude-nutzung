@@ -8,7 +8,7 @@ enum Tab: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .limits: return "Limits"
+        case .limits: return tr("Limits", "Limits")
         case .statistics: return tr("Statistik", "Statistics")
         case .settings: return tr("Optionen", "Options")
         }
@@ -21,7 +21,7 @@ enum StatisticsPage: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .overview: return tr("Verlauf", "History")
-        case .tokens: return "Tokens"
+        case .tokens: return tr("Tokens", "Tokens")
         case .projects: return tr("Projekte", "Projects")
         case .times: return tr("Zeiten", "Times")
         }
@@ -49,6 +49,8 @@ final class ViewState: ObservableObject {
     @Published var range = 7
     @Published var settingsPage: SettingsPage = .display
     @Published var shortcutFailed = false
+    @Published var showsIdeas = false
+    @Published var copiedIdea: Int?
     @Published var hoveredCell: [Int]?
     @Published var selectedDay: Date?
     @Published var selectedTime: Date?
@@ -91,7 +93,7 @@ struct UsageView: View {
         .padding(16)
         .frame(width: 340)
         // Beim Sprachwechsel alles neu aufbauen.
-        .id(Language.isGerman)
+        .id(Language.active)
     }
 
     @ViewBuilder
@@ -104,6 +106,7 @@ struct UsageView: View {
         } else if store.error == nil {
             Text(tr("Wird geladen …", "Loading …")).foregroundStyle(.secondary)
         }
+        if store.snapshot != nil { ideas }
         if let error = store.error { errorSection(error) }
         if let version = updater.available {
             HStack {
@@ -114,6 +117,60 @@ struct UsageView: View {
             }
             .font(.callout)
         }
+    }
+
+    /// Aufträge zum Kopieren, damit übriges Limit nicht verfällt.
+    private var ideas: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                state.showsIdeas.toggle()
+                state.copiedIdea = nil
+            } label: {
+                HStack(spacing: 5) {
+                    Text(tr("Restlimit nutzen", "Use up what’s left")).fontWeight(.medium)
+                    Image(systemName: state.showsIdeas ? "chevron.up" : "chevron.down").font(.caption)
+                    Spacer()
+                }
+                .font(.callout)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if state.showsIdeas {
+                if let text = leftover {
+                    Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                ForEach(Leftover.ideas) { idea in
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(idea.prompt, forType: .string)
+                        state.copiedIdea = idea.id
+                    } label: {
+                        HStack {
+                            Text(idea.title)
+                            Spacer()
+                            if state.copiedIdea == idea.id { Text(tr("Kopiert", "Copied")).foregroundStyle(.secondary) }
+                            Image(systemName: state.copiedIdea == idea.id ? "checkmark" : "doc.on.doc").foregroundStyle(.secondary)
+                        }
+                        .font(.callout)
+                        .padding(.vertical, 2)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(idea.prompt)
+                }
+                Text(tr("Ein Klick kopiert den Auftrag. Füge ihn dann in Claude Code in deinem Projekt ein.",
+                        "Click to copy a task, then paste it into Claude Code in your project."))
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var leftover: String? {
+        guard let snapshot = store.snapshot, let week = snapshot.windows.first(where: { $0.id == "seven_day" }),
+              let reset = week.resetsAt else { return nil }
+        let sessions = Leftover.fullSessions(weekPercent: week.percent, history: store.history)
+        return tr("Diese Woche sind noch \(percentText(100 - week.percent)) übrig.", "\(percentText(100 - week.percent)) of this week’s limit is left.")
+            + " " + Leftover.summary(resetsAt: reset, fullSessions: sessions, now: Date())
     }
 
     private func errorSection(_ error: UsageError) -> some View {
@@ -454,8 +511,9 @@ struct StatisticsView: View {
 
     private var tokenNote: some View {
         let count = store.otherDevices.count + 1
-        return Text(tr("Nur Claude Code auf \(count == 1 ? "diesem Mac" : "deinen \(count) Macs"), ohne Cache-Lesezugriffe.",
-                       "Claude Code on \(count == 1 ? "this Mac" : "your \(count) Macs") only, tokens without cache reads."))
+        return Text(count == 1
+            ? tr("Nur Claude Code auf diesem Mac, ohne Cache-Lesezugriffe.", "Claude Code on this Mac only, tokens without cache reads.")
+            : tr("Nur Claude Code auf deinen \(count) Macs, ohne Cache-Lesezugriffe.", "Claude Code on your \(count) Macs only, tokens without cache reads."))
             .font(.caption).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -489,7 +547,10 @@ struct StatisticsView: View {
     // MARK: Aktivität nach Wochentag und Uhrzeit
 
     private static var weekdays: [String] {
-        Language.isGerman ? ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"] : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = appLocale
+        let fromSunday = calendar.shortStandaloneWeekdaySymbols
+        return Array(fromSunday[1...] + fromSunday[..<1])
     }
 
     private static func hours(_ start: Int, _ end: Int) -> String { tr("\(start)–\(end) Uhr", "\(start):00–\(end):00") }
@@ -498,7 +559,7 @@ struct StatisticsView: View {
     private func times(_ statistics: TokenStatistics) -> some View {
         let grid = statistics.heatmap()
         let highest = grid.joined().max() ?? 0
-        let dayWidth: CGFloat = Language.isGerman ? 20 : 26
+        let dayWidth: CGFloat = Language.isGerman || Language.active == .japanese ? 20 : 32
         header(tr("Wann nutzt du Claude Code?", "When do you use Claude Code?"), detail: state.hoveredCell.map {
             "\(Self.weekdays[$0[0]]) \(Self.hours($0[1], $0[1] + 1)): \(compact(grid[$0[0]][$0[1]]))"
         })
@@ -587,7 +648,7 @@ struct StatisticsView: View {
 
     private func originRow(_ title: String, _ share: UsageEstimate.Share?) -> some View {
         HStack(spacing: 8) {
-            Text(title).frame(width: 50, alignment: .leading)
+            Text(title).lineLimit(1).fixedSize().frame(width: 64, alignment: .leading)
             if let share {
                 let external = share.externalPercent
                 Text("≈ \(percentText(100 - external))").monospacedDigit().frame(width: 48, alignment: .leading)
@@ -698,10 +759,8 @@ struct SettingsView: View {
                         swatch(mode).frame(width: 28, height: 24)
                     }
                 }
-                Spacer()
-                Text(settings.colorMode.title).font(.caption).foregroundStyle(.secondary)
-                    .multilineTextAlignment(.trailing)
             }
+            Text(settings.colorMode.title).font(.caption).foregroundStyle(.secondary)
             check(tr("Prozentzahl nach Verbrauch einfärben", "Color the percentage by usage"), $settings.tintPercent)
             check(tr("Symbol in der Menüleiste einfärben", "Color the menu bar icon"), $settings.tintSymbol)
         }
@@ -709,7 +768,11 @@ struct SettingsView: View {
             segmented(tr("Darstellung", "Appearance"), $settings.appearance, Appearance.allCases, \.title)
         }
         section(tr("Sprache", "Language")) {
-            segmented(tr("Sprache", "Language"), $settings.language, Language.allCases, \.title)
+            Picker(tr("Sprache", "Language"), selection: $settings.language) {
+                ForEach(Language.choices) { Text($0.title).tag($0) }
+            }
+            .labelsHidden()
+            .fixedSize()
         }
     }
 
@@ -738,6 +801,14 @@ struct SettingsView: View {
                          "Lets you know as soon as a limit is likely to fill up before its reset."))
             explained(tr("Melden, wenn wieder frei", "Tell me when it’s available again"), $settings.announceReset,
                       tr("Nur nach einer Warnung beim Erreichen eines Limits.", "Only after a warning about reaching a limit."))
+            VStack(alignment: .leading, spacing: 6) {
+                explained(tr("An übriges Wochenlimit erinnern", "Remind me of unused weekly limit"), $settings.remindWeek,
+                          tr("Zwei Tage vor dem Reset, wenn noch mindestens \(percentText(Leftover.week.minimum)) übrig sind.",
+                             "Two days before the reset, if at least \(percentText(Leftover.week.minimum)) is left."))
+                explained(tr("Auch vor jedem Sitzungs-Reset", "Before every session reset, too"), $settings.remindSession,
+                          tr("Eine Stunde vorher, wenn noch mindestens \(percentText(Leftover.session.minimum)) übrig sind.",
+                             "One hour before, if at least \(percentText(Leftover.session.minimum)) is left."))
+            }
             explained(tr("Wochenrückblick", "Weekly review"), $settings.weeklyReview,
                       tr("Sonntags um 18 Uhr: Tokens, Top-Projekt und aktivster Tag.",
                          "Sundays at 6 PM: tokens, top project and busiest day."))
@@ -746,9 +817,15 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(problem).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
                     Link(tr("Systemeinstellungen öffnen", "Open System Settings"),
-                         destination: URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
+                         destination: Notifier.systemSettings)
                 }
                 .font(.caption)
+            } else if notifier.vanishesQuickly {
+                VStack(alignment: .leading, spacing: 4) {
+                    note(tr("macOS blendet Mitteilungen nach 5 Sekunden aus. Damit sie stehen bleiben, wähle dort den Hinweisstil „Dauerhaft“.",
+                            "macOS hides notifications after 5 seconds. To keep them on screen, choose the “Persistent” alert style there."))
+                    Link(tr("Systemeinstellungen öffnen", "Open System Settings"), destination: Notifier.systemSettings).font(.caption)
+                }
             }
         }
         .onAppear { notifier.refreshStatus() }
@@ -807,7 +884,7 @@ struct SettingsView: View {
     }
 
     private var updateStatus: String {
-        let version = "Version \(UpdateCheck.currentVersion)"
+        let version = tr("Version \(UpdateCheck.currentVersion)", "Version \(UpdateCheck.currentVersion)")
         if let new = updater.available { return tr("\(version), neu: \(new)", "\(version), new: \(new)") }
         switch updater.status {
         case .unknown: return version

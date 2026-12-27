@@ -90,7 +90,7 @@ enum ColorMode: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .traffic: return tr("Verlauf nach Verbrauch", "Gradient by usage")
-        case .claude: return "Orange"
+        case .claude: return tr("Orange", "Orange")
         case .blue: return tr("Blau", "Blue")
         case .violet: return tr("Violett", "Purple")
         case .green: return tr("Grün", "Green")
@@ -152,7 +152,7 @@ enum Appearance: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .system: return "System"
+        case .system: return tr("System", "System")
         case .light: return tr("Hell", "Light")
         case .dark: return tr("Dunkel", "Dark")
         }
@@ -221,6 +221,8 @@ final class Settings: ObservableObject {
     @Published var thresholds: Set<Int> { didSet { save("thresholds", thresholds.sorted()) } }
     @Published var warnForecast: Bool { didSet { save("warnForecast", warnForecast) } }
     @Published var weeklyReview: Bool { didSet { save("weeklyReview", weeklyReview) } }
+    @Published var remindWeek: Bool { didSet { save("remindWeek", remindWeek) } }
+    @Published var remindSession: Bool { didSet { save("remindSession", remindSession) } }
     @Published var checkUpdates: Bool { didSet { save("checkUpdates", checkUpdates) } }
     @Published var shortcut: Shortcut { didSet { save("shortcut", shortcut.rawValue) } }
     @Published var language: Language {
@@ -252,8 +254,16 @@ final class Settings: ObservableObject {
         warnEnabled = flag("warnEnabled", true)
         thresholds = Set(defaults.array(forKey: "thresholds") as? [Int] ?? [75, 90])
         announceReset = flag("announceReset", true)
-        warnForecast = flag("warnForecast", true)
-        weeklyReview = flag("weeklyReview", true)
+        // Wer alle Mitteilungen abgeschaltet hat, soll durch ein Update keine neuen bekommen.
+        // Gleich speichern, sonst hinge die Vorgabe beim nächsten Start von späteren Änderungen ab.
+        func added(_ key: String, after older: [String]) -> Bool {
+            if defaults.object(forKey: key) == nil { defaults.set(older.contains { flag($0, true) }, forKey: key) }
+            return defaults.bool(forKey: key)
+        }
+        warnForecast = added("warnForecast", after: ["warnEnabled", "announceReset"])
+        weeklyReview = added("weeklyReview", after: ["warnEnabled", "announceReset"])
+        remindWeek = added("remindWeek", after: ["warnEnabled", "announceReset", "warnForecast", "weeklyReview"])
+        remindSession = flag("remindSession", false)
         checkUpdates = flag("checkUpdates", true)
         shortcut = value("shortcut", .optionCommandC)
         // Bis Version 1.2 gab es nur Deutsch. Wer die App schon nutzt, behält das.
@@ -271,7 +281,9 @@ final class Settings: ObservableObject {
         Language.current = language
     }
 
-    var wantsNotifications: Bool { warnEnabled || warnForecast || announceReset || weeklyReview }
+    var wantsNotifications: Bool {
+        warnEnabled || warnForecast || announceReset || weeklyReview || remindWeek || remindSession
+    }
 
     private func save(_ key: String, _ value: Any) { UserDefaults.standard.set(value, forKey: key) }
 }

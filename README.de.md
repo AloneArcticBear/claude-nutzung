@@ -23,7 +23,8 @@ Kleine macOS-App für die Menüleiste, die deine Claude-Nutzung anzeigt. Ohne Se
 - Auf Wunsch Abgleich der Statistik mit deinen anderen Macs über iCloud Drive
 - Tastenkürzel, das das Fenster von überall öffnet (⌥⌘C, änderbar)
 - Hinweis auf neue Versionen
-- Deutsch und Englisch
+- Erinnert daran, bevor übriges Wochenlimit verfällt, und bietet fertige Aufträge für Claude Code an
+- 10 Sprachen: Deutsch, Englisch, Spanisch, Französisch, Italienisch, Portugiesisch (Brasilien), Niederländisch, Polnisch, Türkisch und Japanisch
 
 ## Voraussetzungen
 

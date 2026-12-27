@@ -16,6 +16,9 @@ struct Archive: Codable, Equatable {
     var completeSince: String
     var updated: String
     var days: [DayRecord]
+    /// In dieser Zeitzone werden die Tage gezählt. Sie bleibt fest, sonst zählte Verbrauch nach einer Reise für zwei Tage.
+    /// Fehlt in Dateien aus Version 1.3.
+    var timeZone: String?
 }
 
 enum DayArchive {
@@ -29,21 +32,25 @@ enum DayArchive {
     /// Übernimmt neue Tagessummen und liefert alles bisher Gespeicherte. Blockiert.
     static func update(with entries: [TokenStatistics.Entry], now: Date = Date()) -> Archive {
         let stored = load()
-        let result = next(stored, records(from: entries), now: now)
+        let zone = stored?.timeZone ?? TimeZone.current.identifier
+        let result = next(stored, records(from: entries, zone: zone), now: now, zone: zone)
         if result != stored, let data = try? JSONEncoder().encode(result) {
             try? data.write(to: file, options: .atomic)
         }
         return result
     }
 
-    static func next(_ stored: Archive?, _ new: [DayRecord], now: Date) -> Archive {
-        let logsSince = self.logsSince(now)
+    static func next(_ stored: Archive?, _ new: [DayRecord], now: Date, zone: String? = nil) -> Archive {
+        let logsSince = self.logsSince(now, zone: zone)
         // Lief die App länger nicht als die Protokolle halten, beginnt die lückenlose Zeit neu.
         let complete = stored.flatMap { $0.updated >= logsSince ? $0.completeSince : nil } ?? logsSince
-        return Archive(completeSince: complete, updated: name(of: now), days: merge(stored?.days ?? [], new))
+        return Archive(completeSince: complete, updated: name(of: now, zone: zone), days: merge(stored?.days ?? [], new),
+                       timeZone: zone)
     }
 
-    static func logsSince(_ now: Date) -> String { name(of: now.addingTimeInterval(-logDays * 86_400)) }
+    static func logsSince(_ now: Date, zone: String? = nil) -> String {
+        name(of: now.addingTimeInterval(-logDays * 86_400), zone: zone)
+    }
 
     /// Der größere Tageswert gewinnt: Sind Protokolle schon gelöscht, bleibt die alte Summe stehen.
     static func merge(_ stored: [DayRecord], _ new: [DayRecord]) -> [DayRecord] {
@@ -55,12 +62,13 @@ enum DayArchive {
         return sorted(days.values.flatMap { $0 })
     }
 
-    static func records(from entries: [TokenStatistics.Entry]) -> [DayRecord] {
+    static func records(from entries: [TokenStatistics.Entry], zone: String? = nil) -> [DayRecord] {
         struct Key: Hashable { let day: Date, model: String, project: String }
-        return sorted(Dictionary(grouping: entries) { Key(day: $0.day, model: $0.model, project: $0.project) }
+        let calendar = self.calendar(zone)
+        return sorted(Dictionary(grouping: entries) { Key(day: calendar.startOfDay(for: $0.date), model: $0.model, project: $0.project) }
             .map { key, group in
                 // Gerundet, damit die Reihenfolge der Summanden keine Scheinänderung erzeugt.
-                DayRecord(day: name(of: key.day), model: key.model, project: key.project,
+                DayRecord(day: name(of: key.day, zone: zone), model: key.model, project: key.project,
                           tokens: group.reduce(0) { $0 + $1.tokens },
                           cost: (group.reduce(0) { $0 + $1.cost } * 10_000).rounded() / 10_000)
             })
@@ -79,17 +87,22 @@ enum DayArchive {
         return nil
     }
 
-    private static let calendar = Calendar(identifier: .gregorian)
+    /// Ohne Angabe gilt die aktuelle Zeitzone, auch wenn sie sich bei laufender App ändert.
+    private static func calendar(_ zone: String? = nil) -> Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone.flatMap(TimeZone.init(identifier:)) ?? Calendar.current.timeZone
+        return calendar
+    }
 
-    static func name(of day: Date) -> String {
-        let parts = calendar.dateComponents([.year, .month, .day], from: day)
+    static func name(of day: Date, zone: String? = nil) -> String {
+        let parts = calendar(zone).dateComponents([.year, .month, .day], from: day)
         return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
     }
 
     static func date(of name: String) -> Date? {
         let parts = name.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 3 else { return nil }
-        return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
+        return calendar().date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
     }
 }
 

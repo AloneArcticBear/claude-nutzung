@@ -12,6 +12,7 @@ enum Main {
         let args = CommandLine.arguments
         if args.contains("--dump") { exit(dump()) }
         if args.contains("--stats") { exit(stats()) }
+        if args.contains("--notify") { exit(notify()) }
         if args.contains("--update") { exit(update()) }
         if let index = args.firstIndex(of: "--autostart") {
             exit(autostart(args.count > index + 1 ? args[index + 1] : "status"))
@@ -66,6 +67,16 @@ enum Main {
         return 0
     }
 
+    /// Diagnose: verschickt die Testmitteilung ohne Fenster.
+    @MainActor
+    private static func notify() -> Int32 {
+        let notifier = Notifier(settings: Settings())
+        notifier.sendTest()
+        RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+        print(notifier.problem ?? "Verschickt")
+        return notifier.problem == nil ? 0 : 1
+    }
+
     /// Diagnose: fragt GitHub nach der neuesten Version.
     private static func update() -> Int32 {
         let done = DispatchSemaphore(value: 0)
@@ -110,6 +121,7 @@ enum Main {
         if let range = UserDefaults.standard.string(forKey: "previewRange").flatMap(Int.init) { state.range = range }
         if let page = UserDefaults.standard.string(forKey: "previewPage").flatMap(StatisticsPage.init) { state.page = page }
         if let page = UserDefaults.standard.string(forKey: "previewPage").flatMap(SettingsPage.init) { state.settingsPage = page }
+        state.showsIdeas = UserDefaults.standard.bool(forKey: "previewIdeas")
         let view = NSHostingView(rootView: UsageView(
             store: store, settings: settings, notifier: Notifier(settings: settings), updater: Updater(settings: settings), state: state)
             .background(Color(nsColor: .windowBackgroundColor)))
@@ -165,8 +177,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             notifier.handle($0, history: store.history)
         }
-        settings.$warnEnabled.combineLatest(settings.$announceReset, settings.$warnForecast, settings.$weeklyReview)
-            .map { $0 || $1 || $2 || $3 }.removeDuplicates().receive(on: RunLoop.main)
+        settings.objectWillChange.receive(on: RunLoop.main).prepend(())
+            .compactMap { [weak self] in MainActor.assumeIsolated { self?.settings.wantsNotifications } }.removeDuplicates()
             .sink { [weak self] _ in MainActor.assumeIsolated { self?.notifier.activate() } }
             .store(in: &observers)
 
@@ -195,7 +207,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func sendWeeklyReviewIfDue() {
         let defaults = UserDefaults.standard, key = "lastWeeklyReview", now = Date()
-        guard settings.weeklyReview, let scheduled = WeeklyReview.due(now: now, last: defaults.object(forKey: key) as? Date)
+        guard settings.weeklyReview, notifier.isAuthorized, let scheduled = WeeklyReview.due(now: now, last: defaults.object(forKey: key) as? Date)
         else { return }
         // Erst mit frischen Zahlen verschicken, spätestens beim nächsten Durchlauf liegen sie vor.
         store.refreshStatistics()
@@ -226,7 +238,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let percent = store.menuWindow?.percent ?? 0
         let text = store.menuTitle
         // Nur bei echten Änderungen neu zeichnen.
-        let state = "\(text)|\(percent)|\(settings.symbol)|\(settings.colorMode)|\(settings.tintSymbol)|\(settings.tintPercent)|\(settings.menuContent)|\(settings.appearance)|\(Language.isGerman)"
+        let state = "\(text)|\(percent)|\(settings.symbol)|\(settings.colorMode)|\(settings.tintSymbol)|\(settings.tintPercent)|\(settings.menuContent)|\(settings.appearance)|\(Language.active)"
         guard state != shownState else { return }
         shownState = state
         popover.appearance = settings.appearance.nsAppearance

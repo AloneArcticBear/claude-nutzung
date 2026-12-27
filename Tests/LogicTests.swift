@@ -30,6 +30,8 @@ enum LogicTests {
         weeklyReview()
         updates()
         english()
+        leftover()
+        languages()
         MainActor.assumeIsolated { languageChoice() }
         exit(failures == 0 ? 0 : 1)
     }
@@ -50,6 +52,13 @@ enum LogicTests {
         check(send(95, 700) == ["five_hour-90"], "Sprung meldet nur die höchste Schwelle")
         check(send(1, 1000, announce: false) == [], "Reset-Meldung abschaltbar")
         check(send(99, 1000, []) == [], "Warnungen abschaltbar")
+        var blocked = NotificationPlanner()
+        func both(_ session: Double, _ reset: Double, week: Double) -> [String] {
+            let windows = [Self.session(session, resetIn: reset), UsageWindow(id: "seven_day", percent: week, resetsAt: after(5000))]
+            return blocked.messages(for: UsageSnapshot(plan: "pro", windows: windows, fetchedAt: now), thresholds: [75], announceReset: true).map(\.id)
+        }
+        check(both(80, 100, week: 100).count == 2 && both(0, 400, week: 100) == [], "nicht als frei melden, solange die Woche voll ist")
+        check(both(80, 400, week: 60) == ["five_hour-75"] && both(0, 700, week: 60) == ["five_hour-frei"], "... sonst wie gewohnt")
         let copy = try? JSONDecoder().decode(NotificationPlanner.self, from: JSONEncoder().encode(planner))
         check(copy == planner, "Zustand übersteht einen Neustart")
     }
@@ -133,6 +142,20 @@ enum LogicTests {
         check(DayArchive.merge([], stored) == stored, "Archiv: erster Start")
         let sums = DayArchive.records(from: [entry("a", "2026-12-27 00:05", 10), entry("b", "2026-12-27 23:55", 20), entry("c", "2026-12-28 00:05", 40)])
         check(sums.map(\.day) == ["2026-12-27", "2026-12-28"] && sums.map(\.tokens) == [30, 40], "Archiv: Tagesgrenze")
+        let late = [TokenStatistics.Entry(id: "z", date: after(15.5 * 60), model: "m", project: "p", device: "d", tokens: 1, cost: 0)]
+        func day(_ zone: String?) -> String? { DayArchive.records(from: late, zone: zone).first?.day }
+        check(day("Europe/London") == "2027-01-15" && day("Europe/Berlin") == "2027-01-16", "Archiv: Tag gilt in der gespeicherten Zeitzone")
+        for zone in ["Asia/Tokyo", "America/New_York", "Europe/London"] {
+            setenv("TZ", zone, 1)
+            NSTimeZone.resetSystemTimeZone()
+            let midnight = Calendar.current.startOfDay(for: after(15.5 * 60))
+            check(Calendar.current.timeZone.identifier == zone && day("Europe/Berlin") == "2027-01-16" && day(nil) == DayArchive.name(of: midnight)
+                    && DayArchive.date(of: DayArchive.name(of: midnight)) == midnight, "Archiv: Reise nach \(zone) verschiebt keinen Tag")
+        }
+        unsetenv("TZ")
+        NSTimeZone.resetSystemTimeZone()
+        let first = DayArchive.next(nil, stored, now: now, zone: "Europe/Berlin")
+        check(first.timeZone == "Europe/Berlin" && (try? JSONDecoder().decode(Archive.self, from: Data(#"{"completeSince":"a","updated":"b","days":[]}"#.utf8))) != nil, "Archiv: Zeitzone gespeichert, alte Datei lesbar")
         check(DayArchive.date(of: "2026-12-27") == date("2026-12-27 00:00"), "Archiv: Datum lesbar")
 
         func archive(_ records: [DayRecord], since: String = "2026-01-01") -> Archive {
@@ -213,6 +236,50 @@ enum LogicTests {
         check(dollars(1234) == "1.234 $" && dollars(1.5) == "1,50 $", "Deutsch: Dollar")
     }
 
+    static func leftover() {
+        func week(_ percent: Double, hours: Double) -> UsageWindow {
+            UsageWindow(id: "seven_day", percent: percent, resetsAt: after(hours * 60))
+        }
+        var planner = NotificationPlanner()
+        func send(_ windows: [UsageWindow], _ reminders: NotificationPlanner.Reminders) -> [String] {
+            planner.messages(for: UsageSnapshot(plan: "pro", windows: windows, fetchedAt: now), thresholds: [], announceReset: false,
+                             reminders: reminders).map(\.id)
+        }
+        let weekly = NotificationPlanner.Reminders(week: true), both = NotificationPlanner.Reminders(week: true, session: true)
+        check(send([week(40, hours: 60)], weekly) == [], "Restlimit: drei Tage vorher noch still")
+        check(send([week(40, hours: 40)], NotificationPlanner.Reminders()) == [], "Restlimit: abschaltbar")
+        check(send([week(40, hours: 40)], NotificationPlanner.Reminders(week: true, fillsUp: ["seven_day"])) == [], "Restlimit: still, wenn die Woche ohnehin voll wird")
+        check(send([week(40, hours: 40)], weekly) == ["seven_day-rest"], "Restlimit: Erinnerung vor dem Wochenende")
+        check(send([week(45, hours: 30)], weekly) == [], "Restlimit: nur einmal je Woche")
+        check(send([week(85, hours: 190)], weekly) == [] && send([week(85, hours: 40)], weekly) == [], "Restlimit: bei wenig Rest still")
+        check(send([week(10, hours: 360)], weekly) == [] && send([week(50, hours: 320)], weekly) == [], "Restlimit: neue Woche, noch zu früh")
+        check(send([session(40, resetIn: 50)], weekly) == [], "Restlimit: Sitzung nur auf Wunsch")
+        check(send([week(95, hours: 100), session(40, resetIn: 50)], both) == [], "Restlimit: Sitzung still, wenn die Woche fast voll ist")
+        check(send([week(50, hours: 100), session(40, resetIn: 50)], both) == ["five_hour-rest"], "Restlimit: Erinnerung vor dem Sitzungs-Reset")
+        let old = try? JSONDecoder().decode(NotificationPlanner.self, from: Data(#"{"marks":{}}"#.utf8))
+        check(old != nil, "Zustand aus älteren Versionen bleibt lesbar")
+
+        func point(_ session: Double, _ week: Double) -> HistoryPoint { HistoryPoint(date: now, session: session, week: week) }
+        let history = [point(0, 0), point(50, 7), point(5, 7), point(55, 14)]
+        check(Leftover.fullSessions(weekPercent: 30, history: history) == 5, "Restlimit reicht für fünf volle Sitzungen")
+        check(Leftover.fullSessions(weekPercent: 30, history: Array(history.prefix(2))) == 5, "... gleiches Ergebnis ohne den Reset dazwischen")
+        check(Leftover.fullSessions(weekPercent: 30, history: [point(0, 0), point(20, 3)]) == nil, "... mit wenig Verlauf keine Angabe")
+        check(Set(Leftover.ideas.map(\.prompt)).count == 6, "Sechs verschiedene Aufträge")
+    }
+
+    static func languages() {
+        check(Phrase("a \(1) b \(2)").format == "a %1 b %2" && Phrase("a \(1) b \(2)").text(in: "%2 vor %1, 5 % %9") == "2 vor 1, 5 % %9", "Platzhalter dürfen die Stelle wechseln")
+        Language.current = .spanish
+        check(tr("gibt es nicht", "not translated \(3)") == "not translated 3", "Fehlende Übersetzung erscheint auf Englisch")
+        for language in Language.allCases where ![.system, .german, .english].contains(language) {
+            Language.current = language
+            let title = session(50, resetIn: 10).title
+            check(title != "Current session (5 h)" && !title.isEmpty, "\(language.title): \(title), \(percentText(56)), \(compact(8_420_000)), \(dollars(1234)), \(changeText(80, comparedTo: 100) ?? "")")
+            check(appLocale.identifier.hasPrefix(language.code) && Set(Leftover.ideas.map(\.prompt)).count == 6, "\(language.title): Format und Aufträge")
+        }
+        Language.current = .german
+    }
+
     /// Eigene Einstellungen des Testprogramms, nicht die der App.
     @MainActor
     static func languageChoice() {
@@ -226,5 +293,14 @@ enum LogicTests {
         defaults.set(Data(), forKey: "notificationMarks")
         check(Settings().language == .german, "Update von 1.2 bleibt deutsch")
         reset()
+        let older = ["warnEnabled", "announceReset"], newer = ["warnForecast", "weeklyReview", "remindWeek"]
+        func active() -> [Bool] { let it = Settings(); return [it.warnForecast, it.weeklyReview, it.remindWeek] }
+        (older + newer).forEach(defaults.removeObject)
+        check(active() == [true, true, true], "Neue Installation: Mitteilungen an")
+        older.forEach { defaults.set(false, forKey: $0) }
+        check(active() == [true, true, true], "... spätere Änderungen an alten Schaltern ändern das nicht")
+        newer.forEach(defaults.removeObject)
+        check(active() == [false, false, false] && !Settings().wantsNotifications, "Update schaltet abgeschaltete Mitteilungen nicht wieder ein")
+        (older + newer).forEach(defaults.removeObject)
     }
 }

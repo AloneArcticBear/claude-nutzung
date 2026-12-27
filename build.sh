@@ -20,9 +20,9 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleExecutable</key><string>ClaudeNutzung</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleDevelopmentRegion</key><string>de</string>
-  <key>CFBundleLocalizations</key><array><string>de</string><string>en</string></array>
+  <key>CFBundleLocalizations</key><array><string>de</string><string>en</string><string>es</string><string>fr</string><string>it</string><string>pt-BR</string><string>nl</string><string>pl</string><string>tr</string><string>ja</string></array>
   <key>CFBundleIconFile</key><string>AppIcon</string>
-  <key>CFBundleShortVersionString</key><string>1.3</string>
+  <key>CFBundleShortVersionString</key><string>1.4</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
@@ -36,6 +36,8 @@ if [ ! -f build/AppIcon.icns ] || [ Tools/icon.swift -nt build/AppIcon.icns ]; t
   iconutil -c icns build/AppIcon.iconset -o build/AppIcon.icns
 fi
 cp build/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+mkdir -p "$APP/Contents/Resources/Languages"
+cp Languages/*.json "$APP/Contents/Resources/Languages/"
 
 compile() {
   swiftc -O -swift-version 5 -parse-as-library -target "$1-apple-macosx14.0" Sources/*.swift -o "$2"

@@ -35,7 +35,7 @@ enum History {
 /// Kennung für Nutzung ohne Projektordner. Sie steht so auch in den abgeglichenen Dateien.
 let noProject = "Ohne Projekt"
 
-func projectTitle(_ project: String) -> String { project == noProject ? tr(noProject, "No project") : project }
+func projectTitle(_ project: String) -> String { project == noProject ? tr("Ohne Projekt", "No project") : project }
 
 /// Tokens zu einem Namen (Modell oder Projekt).
 struct NamedTokens: Identifiable, Equatable {
