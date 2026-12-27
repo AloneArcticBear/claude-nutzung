@@ -2,7 +2,7 @@
 import Foundation
 
 /// "heute um 16:20", "morgen um 09:00" oder "Mittwoch, 30. Dez. um 11:07".
-func relativeTime(_ date: Date, now: Date = Date()) -> String {
+func relativeTime(_ date: Date, now: Date = NetworkClock.now) -> String {
     let calendar = Calendar.current
     let time = date.formatted(Date.FormatStyle(locale: appLocale).hour().minute())
     if calendar.isDate(date, inSameDayAs: now) { return tr("heute um \(time)", "today at \(time)") }
@@ -14,7 +14,7 @@ func relativeTime(_ date: Date, now: Date = Date()) -> String {
 }
 
 /// Restzeit für die Menüleiste: "1:15 h", ab einem Tag "3 T".
-func countdown(to date: Date, now: Date = Date()) -> String? {
+func countdown(to date: Date, now: Date = NetworkClock.now) -> String? {
     let minutes = Int((date.timeIntervalSince(now) / 60).rounded(.up))
     guard minutes > 0 else { return nil }
     if minutes >= 24 * 60 { return tr("\(minutes / (24 * 60)) T", "\(minutes / (24 * 60)) d") }

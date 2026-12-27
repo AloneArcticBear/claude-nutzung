@@ -17,6 +17,9 @@ final class UsageStore: ObservableObject {
     @Published private(set) var estimate: UsageEstimate?
     @Published private(set) var otherDevices: [CloudSync.Device] = []
     @Published private(set) var syncError: String?
+    /// Um wie viele Sekunden die Mac-Uhr vorgeht, nil ohne Internetzeit.
+    @Published private(set) var macDeviation: TimeInterval?
+    private var nextClockSync = 0.0
 
     /// Wird nach jeder erfolgreichen Abfrage aufgerufen.
     var onSnapshot: ((UsageSnapshot) -> Void)?
@@ -24,6 +27,7 @@ final class UsageStore: ObservableObject {
     private let settings: Settings
     private var intervalObserver: AnyCancellable?
     private var syncObserver: AnyCancellable?
+    private var clockObserver: AnyCancellable?
     private var syncTimer: Timer?
     private var isScanning = false
     private var needsRescan = false
@@ -41,6 +45,14 @@ final class UsageStore: ObservableObject {
     func start() {
         Autostart.repairPathIfNeeded()
         history = History.load()
+        clockObserver = settings.$networkTime.removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
+            Task { @MainActor in
+                self?.nextClockSync = 0
+                self?.syncClockIfDue()
+                self?.refreshStatistics(force: true)
+            }
+        }
+        syncClockIfDue()
         refresh()
         startSync()
         // Liefert sofort den aktuellen Wert und danach jede Änderung.
@@ -53,8 +65,23 @@ final class UsageStore: ObservableObject {
             Task { @MainActor in
                 // Kurz warten, bis das Netzwerk wieder da ist.
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
+                self?.nextClockSync = 0
+                self?.syncClockIfDue()
                 self?.refresh()
             }
+        }
+    }
+
+    /// Stündlich, nach einem Fehler nach fünf Minuten wieder.
+    func syncClockIfDue() {
+        guard settings.networkTime else { return }
+        // Zeigt auch, wenn jemand die Mac-Uhr zwischendurch verstellt.
+        if let deviation = NetworkClock.macDeviation, abs(deviation - (macDeviation ?? 0)) >= 1 { macDeviation = deviation }
+        guard NetworkClock.counter() >= nextClockSync else { return }
+        nextClockSync = NetworkClock.counter() + 300
+        Task {
+            if await NetworkClock.sync() { nextClockSync = NetworkClock.counter() + 3600 }
+            macDeviation = NetworkClock.macDeviation
         }
     }
 
@@ -72,8 +99,8 @@ final class UsageStore: ObservableObject {
     /// Der Server braucht einen Moment, bis er den neuen Stand liefert.
     private func scheduleAfterReset(_ snapshot: UsageSnapshot) {
         resetTimer?.invalidate()
-        guard let reset = snapshot.windows.compactMap(\.resetsAt).filter({ $0 > Date() }).min() else { return }
-        let timer = Timer(fire: reset.addingTimeInterval(60), interval: 0, repeats: false) { [weak self] _ in
+        guard let reset = snapshot.windows.compactMap(\.resetsAt).filter({ $0 > NetworkClock.now }).min() else { return }
+        let timer = Timer(timeInterval: reset.timeIntervalSince(NetworkClock.now) + 60, repeats: false) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -82,7 +109,7 @@ final class UsageStore: ObservableObject {
 
     /// Höchstens einmal pro Minute, da dabei alle Protokolle gelesen werden.
     func refreshStatistics(force: Bool = false) {
-        if !force, let statistics, Date().timeIntervalSince(statistics.scannedAt) < 60 { return }
+        if !force, let statistics, NetworkClock.now.timeIntervalSince(statistics.scannedAt) < 60 { return }
         guard !isScanning else {
             if force { needsRescan = true }
             return
@@ -104,7 +131,7 @@ final class UsageStore: ObservableObject {
 
     /// Auch ohne geöffnetes Fenster regelmäßig auswerten, sonst fehlten später Tage in der Langzeit-Statistik.
     func refreshStatisticsIfOld() {
-        if let statistics, Date().timeIntervalSince(statistics.scannedAt) < 6 * 3600 { return }
+        if let statistics, NetworkClock.now.timeIntervalSince(statistics.scannedAt) < 6 * 3600 { return }
         refreshStatistics()
     }
 
@@ -162,7 +189,7 @@ final class UsageStore: ObservableObject {
     }
 
     func refreshIfStale() {
-        if let snapshot, error == nil, Date().timeIntervalSince(snapshot.fetchedAt) < 60 { return }
+        if let snapshot, error == nil, NetworkClock.now.timeIntervalSince(snapshot.fetchedAt) < 60 { return }
         refresh()
     }
 

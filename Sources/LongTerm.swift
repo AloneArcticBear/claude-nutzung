@@ -30,7 +30,7 @@ enum DayArchive {
     static var exists: Bool { FileManager.default.fileExists(atPath: file.path) }
 
     /// Übernimmt neue Tagessummen und liefert alles bisher Gespeicherte. Blockiert.
-    static func update(with entries: [TokenStatistics.Entry], now: Date = Date()) -> Archive {
+    static func update(with entries: [TokenStatistics.Entry], now: Date = NetworkClock.now) -> Archive {
         let stored = load()
         let zone = stored?.timeZone ?? TimeZone.current.identifier
         let result = next(stored, records(from: entries, zone: zone), now: now, zone: zone)
@@ -82,7 +82,7 @@ enum DayArchive {
         guard let data = try? Data(contentsOf: file) else { return nil }
         if let archive = try? JSONDecoder().decode(Archive.self, from: data) { return archive }
         // Unlesbares nie überschreiben, sondern beiseitelegen.
-        let backup = file.deletingLastPathComponent().appendingPathComponent("tage-defekt-\(Int(Date().timeIntervalSince1970)).json")
+        let backup = file.deletingLastPathComponent().appendingPathComponent("tage-defekt-\(Int(NetworkClock.now.timeIntervalSince1970)).json")
         try? FileManager.default.moveItem(at: file, to: backup)
         return nil
     }
@@ -158,7 +158,7 @@ struct LongTerm: Equatable {
     }
 
     /// Höchstens zwölf Monate, beginnend mit dem ersten, für den es Daten gibt.
-    func months(now: Date = Date()) -> [MonthTokens] {
+    func months(now: Date = NetworkClock.now) -> [MonthTokens] {
         let groups = Dictionary(grouping: rows) { Self.monthStart($0.day) }
         let current = Self.monthStart(now)
         guard let first = groups.keys.min() else { return [MonthTokens(month: current, tokens: 0, cost: 0)] }
@@ -169,7 +169,7 @@ struct LongTerm: Equatable {
         }
     }
 
-    func ranking(by key: KeyPath<Row, String>, now: Date = Date()) -> [NamedTokens] {
+    func ranking(by key: KeyPath<Row, String>, now: Date = NetworkClock.now) -> [NamedTokens] {
         let start = Self.month(Self.monthStart(now), offset: -11)
         return Dictionary(grouping: rows.filter { $0.day >= start }) { $0[keyPath: key] }
             .map { NamedTokens(name: $0.key, tokens: $0.value.reduce(0) { $0 + $1.tokens }) }
@@ -179,7 +179,7 @@ struct LongTerm: Equatable {
     /// Vergleicht nur abgeschlossene Tage: den laufenden Monat mit dem gleichen Zeitraum des Vormonats.
     /// Am Monatsersten stehen sich die beiden letzten vollen Monate gegenüber.
     /// nil, solange der Vormonat nicht vollständig erfasst ist.
-    func comparison(now: Date = Date()) -> String? {
+    func comparison(now: Date = NetworkClock.now) -> String? {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: now)
         let thisMonth = Self.monthStart(now)
@@ -200,7 +200,7 @@ struct LongTerm: Equatable {
     }
 
     /// Hinweis, solange die Monatsansicht noch lückenhafte Monate zeigt.
-    func coverageNote(now: Date = Date()) -> String? {
+    func coverageNote(now: Date = NetworkClock.now) -> String? {
         guard let first = months(now: now).first?.month, completeSince > first else { return nil }
         let day = completeSince.formatted(Date.FormatStyle(locale: appLocale).day().month(.wide).year())
         return tr("Vollständig erst ab \(day). Ältere Protokolle hatte Claude Code zum Teil schon gelöscht.",

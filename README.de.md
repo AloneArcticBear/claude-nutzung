@@ -56,6 +56,8 @@ Der Abgleich ist standardmäßig aus. Eingeschaltet legt jeder Mac eine Datei im
 
 Einmal am Tag fragt die App bei GitHub nach der neuesten Version. Dabei werden keine Nutzungsdaten übertragen; abschalten lässt sich das unter „Optionen → Allgemein“.
 
+Die Uhrzeit holt die App stündlich von Apples Zeitserver (`time.apple.com`), damit eine falsch gehende Mac-Uhr Verlauf, Prognosen und Reset-Zeiten nicht verfälscht. Ist er gesperrt, gilt die Zeit aus der Antwort von `www.apple.com`. Auch das lässt sich dort abschalten. Die Zeitzone kommt weiter vom Mac, und für Tokens gelten die Zeitstempel von Claude Code.
+
 ## Grenzen
 
 - Die verwendete Schnittstelle von Claude Code (`get_usage`) ist als experimentell gekennzeichnet und kann sich ändern.

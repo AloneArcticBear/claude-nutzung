@@ -231,5 +231,10 @@
  "At your pace, about %1 of the week would expire unused.": "このペースだと、週間上限の約%1が未使用のまま失効します。",
  "%1 h": "%1時間",
  "Session history": "セッションの履歴",
- "Session, daily peak": "セッション（1日の最高値）"
+ "Session, daily peak": "セッション（1日の最高値）",
+ "Use internet time, not the Mac clock": "Macの時計ではなくインターネット時刻を使用",
+ "Not available yet, using the Mac clock until then.": "まだ取得できていません。それまではMacの時計を使用します。",
+ "The Mac clock is accurate.": "Macの時計は正確です。",
+ "The Mac clock is fast by %1": "Macの時計は%1進んでいます",
+ "The Mac clock is slow by %1": "Macの時計は%1遅れています"
 }

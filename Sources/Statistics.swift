@@ -144,7 +144,7 @@ struct TokenStatistics: Equatable {
     let entries: [Entry]
     let scannedAt: Date
 
-    func days(_ count: Int, now: Date = Date()) -> [DayTokens] {
+    func days(_ count: Int, now: Date = NetworkClock.now) -> [DayTokens] {
         let calendar = Calendar.current
         let sums = Dictionary(grouping: entries, by: \.day).mapValues { $0.reduce(0) { $0 + $1.tokens } }
         let today = calendar.startOfDay(for: now)
@@ -152,20 +152,20 @@ struct TokenStatistics: Equatable {
             .map { DayTokens(day: $0, tokens: sums[$0] ?? 0) }
     }
 
-    func models(_ count: Int, now: Date = Date()) -> [NamedTokens] { ranking(count, by: \.model, now: now) }
+    func models(_ count: Int, now: Date = NetworkClock.now) -> [NamedTokens] { ranking(count, by: \.model, now: now) }
 
-    func projects(_ count: Int, now: Date = Date()) -> [NamedTokens] { ranking(count, by: \.project, now: now) }
+    func projects(_ count: Int, now: Date = NetworkClock.now) -> [NamedTokens] { ranking(count, by: \.project, now: now) }
 
-    func devices(_ count: Int, now: Date = Date()) -> [NamedTokens] { ranking(count, by: \.device, now: now) }
+    func devices(_ count: Int, now: Date = NetworkClock.now) -> [NamedTokens] { ranking(count, by: \.device, now: now) }
 
     /// Gegenwert nach API-Preisen.
-    func cost(_ count: Int, now: Date = Date()) -> Double {
+    func cost(_ count: Int, now: Date = NetworkClock.now) -> Double {
         guard let first = days(count, now: now).first?.day else { return 0 }
         return entries.reduce(0) { $1.day >= first ? $0 + $1.cost : $0 }
     }
 
     /// Tokens nach Wochentag (0 = Montag) und Stunde der letzten 30 Tage.
-    func heatmap(now: Date = Date()) -> [[Int]] {
+    func heatmap(now: Date = NetworkClock.now) -> [[Int]] {
         var grid = Array(repeating: Array(repeating: 0, count: 24), count: 7)
         guard let first = days(30, now: now).first?.day else { return grid }
         let calendar = Calendar.current
@@ -184,10 +184,11 @@ struct TokenStatistics: Equatable {
     }
 
     /// Blockiert, daher nur im Hintergrund aufrufen. "allFiles" liest auch ältere Protokolle als 31 Tage.
-    static func scan(now: Date = Date(), allFiles: Bool = false) -> TokenStatistics {
+    static func scan(now: Date = NetworkClock.now, allFiles: Bool = false) -> TokenStatistics {
         let root = ProcessInfo.processInfo.environment["CLAUDE_USAGE_PROJECTS"].map { URL(fileURLWithPath: $0) }
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/projects")
-        let oldest = allFiles ? .distantPast : now.addingTimeInterval(-31 * 86_400)
+        // Das Änderungsdatum der Dateien stammt von der Mac-Uhr.
+        let oldest = allFiles ? .distantPast : Date().addingTimeInterval(-31 * 86_400)
         let keys: [URLResourceKey] = [.contentModificationDateKey]
         let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys)?
             .compactMap { $0 as? URL }

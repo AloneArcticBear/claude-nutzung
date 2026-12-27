@@ -161,7 +161,7 @@ enum UsageClient {
         return inner
     }
 
-    static func parse(_ response: [String: Any], now: Date = Date()) throws -> UsageSnapshot {
+    static func parse(_ response: [String: Any], now: Date = NetworkClock.now) throws -> UsageSnapshot {
         let plan = response["subscription_type"] as? String
         guard let limits = response["rate_limits"] as? [String: Any] else {
             throw plan == nil ? UsageError.notLoggedIn : UsageError.limitsUnavailable

@@ -14,6 +14,7 @@ enum Main {
         if args.contains("--stats") { exit(stats()) }
         if args.contains("--notify") { exit(notify()) }
         if args.contains("--update") { exit(update()) }
+        if args.contains("--time") { exit(time()) }
         if let index = args.firstIndex(of: "--autostart") {
             exit(autostart(args.count > index + 1 ? args[index + 1] : "status"))
         }
@@ -59,10 +60,10 @@ enum Main {
         result.longTerm.months().forEach { print("Monat \($0.name): \($0.tokens), \(dollars($0.cost))") }
         print("Vergleich: \(result.longTerm.comparison() ?? "-"), \(result.longTerm.coverageNote() ?? "vollständig")")
         print("Gegenwert 30 Tage: \(dollars(statistics.cost(30)))")
-        let sunday = Calendar.current.nextDate(after: Date(), matching: DateComponents(hour: 18, weekday: 1), matchingPolicy: .nextTime)!
-        print("Rückblick: \(WeeklyReview.message(entries: statistics.entries, scheduled: sunday, now: Date())?.body ?? "-")")
+        let sunday = Calendar.current.nextDate(after: NetworkClock.now, matching: DateComponents(hour: 18, weekday: 1), matchingPolicy: .nextTime)!
+        print("Rückblick: \(WeeklyReview.message(entries: statistics.entries, scheduled: sunday, now: NetworkClock.now)?.body ?? "-")")
         let estimate = result.estimate
-        let share = estimate.share(from: Date().addingTimeInterval(-30 * 86_400))
+        let share = estimate.share(from: NetworkClock.now.addingTimeInterval(-30 * 86_400))
         print("Schätzung: Abschnitte \(estimate.segments), außerhalb \(share.map { "\($0.externalPercent) % (\($0.external))" } ?? "zu wenig Daten")")
         return 0
     }
@@ -94,6 +95,24 @@ enum Main {
         return 0
     }
 
+    /// Diagnose: vergleicht die Mac-Uhr mit der Internetzeit.
+    private static func time() -> Int32 {
+        let isSynced = waitForClock()
+        print(isSynced ? "Internetzeit: \(NetworkClock.now), Mac-Uhr geht \(NetworkClock.macDeviation ?? 0) s vor" : "Internetzeit nicht erreichbar")
+        return isSynced ? 0 : 1
+    }
+
+    private static func waitForClock() -> Bool {
+        let done = DispatchSemaphore(value: 0)
+        var isSynced = false
+        Task.detached {
+            isSynced = await NetworkClock.sync()
+            done.signal()
+        }
+        done.wait()
+        return isSynced
+    }
+
     /// Diagnose: Autostart mit "on", "off" oder "status" prüfen.
     private static func autostart(_ command: String) -> Int32 {
         do {
@@ -112,6 +131,7 @@ enum Main {
     private static func renderPreview(to path: String, tab: Tab) -> Int32 {
         _ = NSApplication.shared
         let settings = Settings()
+        if ProcessInfo.processInfo.environment["CLAUDE_USAGE_TIME_SERVER"] != nil { _ = waitForClock() }
         let store: UsageStore
         do { store = UsageStore(settings: settings, snapshot: try UsageClient.fetch(timeout: 10)) } catch {
             store = UsageStore(settings: settings, error: error as? UsageError)
@@ -201,6 +221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func tick() {
+        store.syncClockIfDue()
         updateAppearance()
         store.refreshStatisticsIfOld()
         updater.checkIfDue()
@@ -208,7 +229,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func sendWeeklyReviewIfDue() {
-        let defaults = UserDefaults.standard, key = "lastWeeklyReview", now = Date()
+        let defaults = UserDefaults.standard, key = "lastWeeklyReview", now = NetworkClock.now
         guard settings.weeklyReview, notifier.isAuthorized, let scheduled = WeeklyReview.due(now: now, last: defaults.object(forKey: key) as? Date)
         else { return }
         // Erst mit frischen Zahlen verschicken, spätestens beim nächsten Durchlauf liegen sie vor.
@@ -240,7 +261,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.commaSeparatedText]
-        panel.nameFieldStringValue = tr("Claude-Nutzung", "Claude usage") + " \(DayArchive.name(of: Date())).csv"
+        panel.nameFieldStringValue = tr("Claude-Nutzung", "Claude usage") + " \(DayArchive.name(of: NetworkClock.now)).csv"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             try Data(longTerm.csv().utf8).write(to: url, options: .atomic)

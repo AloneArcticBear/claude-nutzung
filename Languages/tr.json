@@ -231,5 +231,10 @@
  "At your pace, about %1 of the week would expire unused.": "Bu hızla haftanın kullanılmadan kalacak kısmı: yaklaşık %1.",
  "%1 h": "%1 sa",
  "Session history": "Oturum geçmişi",
- "Session, daily peak": "Oturum, günün en yüksek değeri"
+ "Session, daily peak": "Oturum, günün en yüksek değeri",
+ "Use internet time, not the Mac clock": "Mac saati yerine internet saatini kullan",
+ "Not available yet, using the Mac clock until then.": "Henüz alınamadı, o zamana kadar Mac saati geçerli.",
+ "The Mac clock is accurate.": "Mac saati doğru.",
+ "The Mac clock is fast by %1": "Mac saati ileri: %1",
+ "The Mac clock is slow by %1": "Mac saati geri: %1"
 }

@@ -62,7 +62,7 @@ enum CloudSync {
 
     /// Schreibt die eigene Statistik und liefert sie zusammen mit den anderen Macs zurück. Blockiert.
     static func exchange(_ own: [TokenStatistics.Entry], archive: Archive,
-                         now: Date = Date()) throws -> (entries: [TokenStatistics.Entry], others: [File]) {
+                         now: Date = NetworkClock.now) throws -> (entries: [TokenStatistics.Entry], others: [File]) {
         let folder = try folder()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try write(own, archive, to: folder, now: now)

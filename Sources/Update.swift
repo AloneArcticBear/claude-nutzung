@@ -62,7 +62,7 @@ final class Updater: ObservableObject {
     }
 
     /// Einmal am Tag, nach einem Fehler frühestens nach einer Stunde wieder.
-    func checkIfDue(now: Date = Date()) {
+    func checkIfDue(now: Date = NetworkClock.now) {
         guard settings.checkUpdates, now >= nextTry else { return }
         if let last = defaults.object(forKey: "lastUpdateCheck") as? Date, last <= now, now.timeIntervalSince(last) < 86_400 { return }
         check()
@@ -71,12 +71,12 @@ final class Updater: ObservableObject {
     func check() {
         guard status != .checking else { return }
         status = .checking
-        nextTry = Date().addingTimeInterval(3600)
+        nextTry = NetworkClock.now.addingTimeInterval(3600)
         Task {
             do {
                 let version = try await UpdateCheck.latestVersion()
                 defaults.set(version, forKey: "latestVersion")
-                defaults.set(Date(), forKey: "lastUpdateCheck")
+                defaults.set(NetworkClock.now, forKey: "lastUpdateCheck")
                 available = newer(version)
                 status = .upToDate
             } catch {

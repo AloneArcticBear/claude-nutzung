@@ -230,6 +230,12 @@ final class Settings: ObservableObject {
     }
     @Published var remindWeek: Bool { didSet { save("remindWeek", remindWeek) } }
     @Published var remindSession: Bool { didSet { save("remindSession", remindSession) } }
+    @Published var networkTime: Bool {
+        didSet {
+            save("networkTime", networkTime)
+            NetworkClock.isEnabled = networkTime
+        }
+    }
     @Published var checkUpdates: Bool { didSet { save("checkUpdates", checkUpdates) } }
     @Published var shortcut: Shortcut { didSet { save("shortcut", shortcut.rawValue) } }
     @Published var language: Language {
@@ -273,6 +279,7 @@ final class Settings: ObservableObject {
         remindSession = flag("remindSession", false)
         ownIdeas = defaults.data(forKey: "ideas").flatMap { try? JSONDecoder().decode([Leftover.Idea].self, from: $0) }
         checkUpdates = flag("checkUpdates", true)
+        networkTime = flag("networkTime", true)
         shortcut = value("shortcut", .optionCommandC)
         // Bis Version 1.2 gab es nur Deutsch. Wer die App schon nutzt, behält das.
         // Sofort speichern, denn beim nächsten Start gäbe es das Merkmal auch bei neuen Installationen.
@@ -287,6 +294,7 @@ final class Settings: ObservableObject {
         let minutes = defaults.integer(forKey: "intervalMinutes")
         intervalMinutes = Self.intervals.contains(minutes) ? minutes : 5
         Language.current = language
+        NetworkClock.isEnabled = networkTime
     }
 
     var ideas: [Leftover.Idea] {

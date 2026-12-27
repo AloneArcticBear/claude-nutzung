@@ -231,5 +231,10 @@
  "At your pace, about %1 of the week would expire unused.": "W Twoim tempie przepadnie około %1 tygodnia.",
  "%1 h": "%1 godz.",
  "Session history": "Historia sesji",
- "Session, daily peak": "Sesja, najwyższy poziom dnia"
+ "Session, daily peak": "Sesja, najwyższy poziom dnia",
+ "Use internet time, not the Mac clock": "Używaj czasu z internetu, nie z Maca",
+ "Not available yet, using the Mac clock until then.": "Jeszcze niedostępny, na razie używany jest zegar Maca.",
+ "The Mac clock is accurate.": "Zegar Maca działa dokładnie.",
+ "The Mac clock is fast by %1": "Zegar Maca się spieszy: %1",
+ "The Mac clock is slow by %1": "Zegar Maca się spóźnia: %1"
 }

@@ -32,6 +32,7 @@ enum LogicTests {
         english()
         leftover()
         sessionLine()
+        internetTime()
         grantedReset()
         languages()
         MainActor.assumeIsolated { languageChoice(); ownIdeas() }
@@ -297,6 +298,34 @@ enum LogicTests {
         // Schlief der Mac über den normalen Wochen-Reset, ist das kein Sonder-Reset.
         let asleep = [point(-60, 80), point(-1, 40), point(0, 40)]
         check(Forecast.make(for: week(40, hours: 120), history: asleep, now: now) == Forecast.make(for: week(40, hours: 120), history: [], now: now), "Normaler Wochen-Reset ändert die Prognose nicht")
+    }
+
+    static func internetTime() {
+        let request = NTP.request()
+        func answer(_ change: (inout [UInt8]) -> Void = { _ in }) -> Data {
+            var bytes = [UInt8](repeating: 0, count: 48)
+            (bytes[0], bytes[1]) = (0x24, 1)
+            bytes.replaceSubrange(24..<32, with: request[40..<48])
+            for start in [32, 40] {
+                let value = UInt32(1_800_000_000 + 2_208_988_800 - 4_294_967_296 * (1_800_000_000 + 2_208_988_800 >= 4_294_967_296 ? 1 : 0))
+                bytes.replaceSubrange(start..<start + 4, with: withUnsafeBytes(of: value.bigEndian, Array.init))
+            }
+            change(&bytes)
+            return Data(bytes)
+        }
+        let time = NTP.time(in: answer(), request: request, roundTrip: 0.2)
+        check(time.map { abs($0.timeIntervalSince(now) - 0.1) < 0.001 } ?? false, "Internetzeit: halbe Laufzeit eingerechnet")
+        check(NTP.time(in: answer { $0[24] ^= 1 }, request: request, roundTrip: 0.2) == nil && NTP.time(in: answer { $0[1] = 0 }, request: request, roundTrip: 0.2) == nil
+                && NTP.time(in: answer { $0[0] = 0xE4 }, request: request, roundTrip: 0.2) == nil && NTP.time(in: Data(count: 20), request: request, roundTrip: 0.2) == nil
+                && NTP.time(in: answer(), request: request, roundTrip: 9) == nil, "Internetzeit: fremde, ungültige und verspätete Antworten verworfen")
+        check(abs(NetworkClock.now.timeIntervalSinceNow) < 0.01 && NetworkClock.macDeviation == nil, "Internetzeit: ohne Abgleich gilt die Mac-Uhr")
+        NetworkClock.set(Date().addingTimeInterval(7200))
+        usleep(50_000)
+        check(abs(NetworkClock.now.timeIntervalSinceNow - 7200) < 0.01 && abs((NetworkClock.macDeviation ?? 0) + 7200) < 0.01, "Internetzeit: läuft nach dem Abgleich weiter")
+        NetworkClock.isEnabled = false
+        check(abs(NetworkClock.now.timeIntervalSinceNow) < 0.01, "Internetzeit: abschaltbar")
+        NetworkClock.isEnabled = true
+        NetworkClock.set(nil)
     }
 
     static func sessionLine() {

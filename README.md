@@ -56,6 +56,8 @@ Syncing is off by default. When turned on, each Mac writes one file to the “Cl
 
 Once a day, the app asks GitHub for the latest version. No usage data is sent; you can turn this off under “Options → General”.
 
+The app gets the time from Apple’s time server (`time.apple.com`) once an hour, so a wrong Mac clock doesn’t affect history, forecasts and reset times. If the server is blocked, it uses the time reported by `www.apple.com`. This can be turned off in the same place. The time zone still comes from your Mac, and token counts use the timestamps written by Claude Code.
+
 ## Limitations
 
 - The Claude Code interface used here (`get_usage`) is marked as experimental and may change.

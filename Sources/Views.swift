@@ -154,7 +154,7 @@ struct UsageView: View {
             if state.showsIdeas {
                 if let advice {
                     VStack(alignment: .leading, spacing: 2) {
-                        Label(advice.title(now: Date()), systemImage: "lightbulb").fontWeight(.medium)
+                        Label(advice.title(now: NetworkClock.now), systemImage: "lightbulb").fontWeight(.medium)
                         Text(advice.reason).foregroundStyle(.secondary)
                     }
                     .font(.caption)
@@ -279,15 +279,15 @@ struct UsageView: View {
     }
 
     private var advice: Leftover.Advice? {
-        store.snapshot.flatMap { Leftover.advice(for: $0, history: store.history, now: Date()) }
+        store.snapshot.flatMap { Leftover.advice(for: $0, history: store.history, now: NetworkClock.now) }
     }
 
     private var leftover: String? {
         guard let snapshot = store.snapshot, let week = snapshot.windows.first(where: { $0.id == "seven_day" }),
-              let reset = week.resetsAt, reset > Date() else { return nil }
+              let reset = week.resetsAt, reset > NetworkClock.now else { return nil }
         let sessions = Leftover.fullSessions(weekPercent: week.percent, history: store.history)
         return tr("Diese Woche sind noch \(percentText(100 - week.percent)) übrig.", "\(percentText(100 - week.percent)) of this week’s limit is left.")
-            + " " + Leftover.summary(resetsAt: reset, fullSessions: sessions, now: Date())
+            + " " + Leftover.summary(resetsAt: reset, fullSessions: sessions, now: NetworkClock.now)
     }
 
     private func errorSection(_ error: UsageError) -> some View {
@@ -364,7 +364,7 @@ struct WindowRow: View {
 
     private var resetText: String? {
         guard let date = window.resetsAt else { return nil }
-        if date <= Date() { return tr("Wurde gerade zurückgesetzt", "Was just reset") }
+        if date <= NetworkClock.now { return tr("Wurde gerade zurückgesetzt", "Was just reset") }
         return tr("Reset \(relativeTime(date))", "Resets \(relativeTime(date))")
     }
 }
@@ -438,7 +438,7 @@ struct StatisticsView: View {
 
     @ViewBuilder
     private var sessionHistory: some View {
-        let now = Date(), hours = state.historyHours
+        let now = NetworkClock.now, hours = state.historyHours
         let isDaily = hours > 7 * 24
         let points = isDaily ? LinePoint.dailyPeaks(store.history, days: hours / 24, now: now)
             : LinePoint.make(store.history, hours: hours, now: now)
@@ -749,7 +749,7 @@ struct StatisticsView: View {
     private var origin: some View {
         header(tr("Woher kommt der Verbrauch?", "Where does usage come from?"), detail: tr("Schätzung", "Estimate"))
         if let estimate = store.estimate {
-            let today = Calendar.current.startOfDay(for: Date())
+            let today = Calendar.current.startOfDay(for: NetworkClock.now)
             let start = Calendar.current.date(byAdding: .day, value: -6, to: today) ?? today
             let rows = [(tr("Heute", "Today"), estimate.share(from: today)), (tr("7 Tage", "7 days"), estimate.share(from: start))]
             if rows.contains(where: { $0.1 != nil }) {
@@ -997,6 +997,8 @@ struct SettingsView: View {
                 check(tr("Beim Anmelden am Mac starten", "Start when I log in to my Mac"), Binding(
                     get: { store.launchAtLogin }, set: { store.setLaunchAtLogin($0) }))
                 if let message = store.launchAtLoginError { note(message, isError: true) }
+                check(tr("Internetzeit statt Mac-Uhr verwenden", "Use internet time, not the Mac clock"), $settings.networkTime)
+                if settings.networkTime { note(clockStatus) }
                 check(tr("Einmal am Tag nach Updates suchen", "Check for updates once a day"), $settings.checkUpdates)
                 HStack {
                     note(updateStatus)
@@ -1012,6 +1014,17 @@ struct SettingsView: View {
             }
         }
         .onAppear { store.refreshStatistics() }
+    }
+
+    private var clockStatus: String {
+        guard let deviation = store.macDeviation else {
+            return tr("Noch nicht abgerufen, bis dahin gilt die Mac-Uhr.", "Not available yet, using the Mac clock until then.")
+        }
+        guard abs(deviation) >= 1 else { return tr("Die Mac-Uhr geht richtig.", "The Mac clock is accurate.") }
+        let time = Duration.seconds(abs(deviation)).formatted(
+            .units(allowed: [.days, .hours, .minutes, .seconds], width: .abbreviated, maximumUnitCount: 2).locale(appLocale))
+        return deviation > 0 ? tr("Die Mac-Uhr geht vor: \(time)", "The Mac clock is fast by \(time)")
+            : tr("Die Mac-Uhr geht nach: \(time)", "The Mac clock is slow by \(time)")
     }
 
     private var updateStatus: String {
