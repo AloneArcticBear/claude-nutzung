@@ -21,7 +21,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleDevelopmentRegion</key><string>de</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
-  <key>CFBundleShortVersionString</key><string>1.1</string>
+  <key>CFBundleShortVersionString</key><string>1.2</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
@@ -41,8 +41,10 @@ compile() {
 }
 BINARY="$APP/Contents/MacOS/ClaudeNutzung"
 if [ "${1:-}" = "release" ]; then
-  compile arm64 build/ClaudeNutzung-arm64
-  compile x86_64 build/ClaudeNutzung-x86_64
+  compile arm64 build/ClaudeNutzung-arm64 & ARM=$!
+  compile x86_64 build/ClaudeNutzung-x86_64 & INTEL=$!
+  wait "$ARM"
+  wait "$INTEL"
   lipo -create build/ClaudeNutzung-arm64 build/ClaudeNutzung-x86_64 -output "$BINARY"
 else
   compile "$(uname -m)" "$BINARY"

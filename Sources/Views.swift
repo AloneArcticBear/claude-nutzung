@@ -333,6 +333,10 @@ struct StatisticsView: View {
             header("Nach Modell", detail: nil)
             ranking(models, limit: 5, nameWidth: 84)
         }
+        if !store.otherDevices.isEmpty {
+            header("Nach Mac", detail: nil)
+            ranking(statistics.devices(range), limit: 5, nameWidth: 120)
+        }
         tokenNote
     }
 
@@ -347,7 +351,7 @@ struct StatisticsView: View {
     }
 
     private var tokenNote: some View {
-        Text("Nur Claude Code auf diesem Mac, ohne aus dem Cache gelesene Tokens.")
+        Text("Nur Claude Code auf \(store.otherDevices.isEmpty ? "diesem Mac" : "deinen \(store.otherDevices.count + 1) Macs"), ohne aus dem Cache gelesene Tokens.")
             .font(.caption).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -450,7 +454,7 @@ struct StatisticsView: View {
             if rows.contains(where: { $0.1 != nil }) {
                 ForEach(rows, id: \.0) { originRow($0.0, $0.1) }
                 HStack(spacing: 12) {
-                    legend(color, "Claude Code hier")
+                    legend(color, localLabel)
                     legend(Self.externalColor, "claude.ai und andere Geräte")
                 }
                 if let since = estimate.since, since > start {
@@ -465,6 +469,8 @@ struct StatisticsView: View {
             }
         }
     }
+
+    private var localLabel: String { store.otherDevices.isEmpty ? "Claude Code hier" : "Claude Code" }
 
     private static let externalColor = Color(nsColor: .systemGray)
 
@@ -493,7 +499,7 @@ struct StatisticsView: View {
         .font(.caption)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(share.map {
-            "\(title), geschätzt \(100 - $0.externalPercent) Prozent Claude Code hier, \($0.externalPercent) Prozent claude.ai und andere Geräte"
+            "\(title), geschätzt \(100 - $0.externalPercent) Prozent \(localLabel), \($0.externalPercent) Prozent claude.ai und andere Geräte"
         } ?? "\(title), noch zu wenig Daten")
     }
 
@@ -607,6 +613,17 @@ struct SettingsView: View {
             section("Aktualisieren alle … Minuten") {
                 segmented("Intervall", $settings.intervalMinutes, Settings.intervals, \.description, id: \.self)
             }
+            section("Mehrere Macs") {
+                Toggle("Statistik über iCloud Drive teilen", isOn: $settings.syncEnabled)
+                    .toggleStyle(.checkbox)
+                if let problem = store.syncError {
+                    Text(problem).font(.caption).foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if settings.syncEnabled {
+                    Text(syncStatus).font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
             Toggle("Beim Anmelden am Mac starten", isOn: Binding(
                 get: { store.launchAtLogin }, set: { store.setLaunchAtLogin($0) }
             ))
@@ -617,6 +634,13 @@ struct SettingsView: View {
         }
         .font(.callout)
         .onAppear { notifier.refreshStatus() }
+    }
+
+    private var syncStatus: String {
+        guard !store.otherDevices.isEmpty else {
+            return "Noch kein anderer Mac gefunden. Schalte die Option auch dort ein."
+        }
+        return store.otherDevices.map { "\($0.name): Stand \(relativeTime($0.updated))" }.joined(separator: "\n")
     }
 
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {

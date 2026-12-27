@@ -49,12 +49,25 @@ struct DayTokens: Identifiable, Equatable {
 /// Gelesen werden nur Modell, Zeitpunkt und Tokenzahlen, keine Gesprächsinhalte.
 struct TokenStatistics: Equatable {
     struct Entry: Equatable {
+        let id: String
         let date: Date
         let day: Date
         let model: String
         let project: String
+        let device: String
         let tokens: Int
         let cost: Double
+
+        init(id: String, date: Date, model: String, project: String, device: String, tokens: Int, cost: Double) {
+            self.id = id
+            self.date = date
+            day = Calendar.current.startOfDay(for: date)
+            self.model = model
+            self.project = project
+            self.device = device
+            self.tokens = tokens
+            self.cost = cost
+        }
     }
 
     let entries: [Entry]
@@ -71,6 +84,8 @@ struct TokenStatistics: Equatable {
     func models(_ count: Int, now: Date = Date()) -> [NamedTokens] { ranking(count, by: \.model, now: now) }
 
     func projects(_ count: Int, now: Date = Date()) -> [NamedTokens] { ranking(count, by: \.project, now: now) }
+
+    func devices(_ count: Int, now: Date = Date()) -> [NamedTokens] { ranking(count, by: \.device, now: now) }
 
     /// Tokens nach Wochentag (0 = Montag) und Stunde der letzten 30 Tage.
     func heatmap(now: Date = Date()) -> [[Int]] {
@@ -106,6 +121,7 @@ struct TokenStatistics: Equatable {
 
         // Eine Antwort steht oft mehrfach im Protokoll, daher zählt jede ID nur einmal.
         var byID: [String: Entry] = [:]
+        let device = CloudSync.ownName
         var projectNames: [String: String] = [:]
         let formatter = ISO8601DateFormatter()
         let marker = Data("\"usage\"".utf8)
@@ -129,8 +145,8 @@ struct TokenStatistics: Equatable {
                     let tokens = ["input_tokens", "output_tokens", "cache_creation_input_tokens"]
                         .reduce(0) { $0 + (usage[$1] as? Int ?? 0) }
                     if tokens > byID[id]?.tokens ?? 0 {
-                        byID[id] = Entry(date: date, day: Calendar.current.startOfDay(for: date),
-                                         model: displayName(model), project: project, tokens: tokens,
+                        byID[id] = Entry(id: id, date: date, model: displayName(model),
+                                         project: project, device: device, tokens: tokens,
                                          cost: UsageWeight.cost(model: model, usage: usage))
                     }
                 }

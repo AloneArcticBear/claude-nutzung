@@ -188,6 +188,7 @@ final class Settings: ObservableObject {
     @Published var warnEnabled: Bool { didSet { save("warnEnabled", warnEnabled) } }
     @Published var thresholds: Set<Int> { didSet { save("thresholds", thresholds.sorted()) } }
     @Published var announceReset: Bool { didSet { save("announceReset", announceReset) } }
+    @Published var syncEnabled: Bool { didSet { save("syncEnabled", syncEnabled) } }
     @Published var tintSymbol: Bool { didSet { save("tintSymbol", tintSymbol) } }
     @Published var tintPercent: Bool { didSet { save("tintPercent", tintPercent) } }
     @Published var intervalMinutes: Int { didSet { save("intervalMinutes", intervalMinutes) } }
@@ -209,6 +210,7 @@ final class Settings: ObservableObject {
         warnEnabled = flag("warnEnabled", true)
         thresholds = Set(defaults.array(forKey: "thresholds") as? [Int] ?? [75, 90])
         announceReset = flag("announceReset", true)
+        syncEnabled = flag("syncEnabled", false)
         tintSymbol = flag("tintSymbol", false)
         tintPercent = flag("tintPercent", true)
         let minutes = defaults.integer(forKey: "intervalMinutes")

@@ -14,13 +14,18 @@ final class UsageStore: ObservableObject {
     @Published private(set) var history: [HistoryPoint] = []
     @Published private(set) var statistics: TokenStatistics?
     @Published private(set) var estimate: UsageEstimate?
+    @Published private(set) var otherDevices: [CloudSync.Device] = []
+    @Published private(set) var syncError: String?
 
     /// Wird nach jeder erfolgreichen Abfrage aufgerufen.
     var onSnapshot: ((UsageSnapshot) -> Void)?
 
     private let settings: Settings
     private var intervalObserver: AnyCancellable?
+    private var syncObserver: AnyCancellable?
+    private var syncTimer: Timer?
     private var isScanning = false
+    private var needsRescan = false
     private var timer: Timer?
     private var resetTimer: Timer?
     private var loginProcess: Process?
@@ -36,6 +41,7 @@ final class UsageStore: ObservableObject {
         Autostart.repairPathIfNeeded()
         history = History.load()
         refresh()
+        startSync()
         // Liefert sofort den aktuellen Wert und danach jede Änderung.
         intervalObserver = settings.$intervalMinutes.removeDuplicates().sink { [weak self] minutes in
             self?.schedule(minutes: minutes)
@@ -74,27 +80,57 @@ final class UsageStore: ObservableObject {
     }
 
     /// Höchstens einmal pro Minute, da dabei alle Protokolle gelesen werden.
-    func refreshStatistics() {
-        if let statistics, Date().timeIntervalSince(statistics.scannedAt) < 60 { return }
-        guard !isScanning else { return }
+    func refreshStatistics(force: Bool = false) {
+        if !force, let statistics, Date().timeIntervalSince(statistics.scannedAt) < 60 { return }
+        guard !isScanning else {
+            if force { needsRescan = true }
+            return
+        }
         isScanning = true
         Task {
             let points = history
-            let (scanned, estimated) = await Task.detached(priority: .userInitiated) {
-                let scanned = TokenStatistics.scan()
-                return (scanned, UsageEstimate(history: points, entries: scanned.entries))
-            }.value
-            statistics = scanned
-            estimate = estimated
+            let sync = settings.syncEnabled
+            apply(await Task.detached(priority: .utility) {
+                StatisticsResult.load(history: points, sync: sync)
+            }.value)
             isScanning = false
+            if needsRescan {
+                needsRescan = false
+                refreshStatistics(force: true)
+            }
         }
     }
 
     func loadForPreview() {
         history = History.load()
-        let scanned = TokenStatistics.scan()
-        statistics = scanned
-        estimate = UsageEstimate(history: history, entries: scanned.entries)
+        apply(StatisticsResult.load(history: history, sync: settings.syncEnabled))
+    }
+
+    private func apply(_ result: StatisticsResult) {
+        statistics = result.statistics
+        estimate = result.estimate
+        otherDevices = result.others
+        syncError = result.syncError
+    }
+
+    /// Gleicht auch ab, wenn das Fenster geschlossen bleibt.
+    private func startSync() {
+        syncObserver = settings.$syncEnabled.removeDuplicates().sink { [weak self] enabled in
+            guard let self else { return }
+            syncTimer?.invalidate()
+            syncTimer = nil
+            // Der neue Wert steht erst nach diesem Aufruf in den Einstellungen.
+            Task { @MainActor in
+                if enabled || self.statistics != nil { self.refreshStatistics(force: true) }
+            }
+            guard enabled else { return }
+            let timer = Timer(timeInterval: 15 * 60, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.refreshStatistics() }
+            }
+            timer.tolerance = 60
+            RunLoop.main.add(timer, forMode: .common)
+            syncTimer = timer
+        }
     }
 
     var needsAttention: Bool { error == .notLoggedIn || error == .cliMissing }

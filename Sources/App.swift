@@ -41,14 +41,19 @@ enum Main {
     }
 
     /// Diagnose: Token-Statistik der letzten 30 Tage.
+    @MainActor
     private static func stats() -> Int32 {
         let start = Date()
-        let statistics = TokenStatistics.scan()
+        let result = StatisticsResult.load(history: History.load(), sync: Settings().syncEnabled)
+        let statistics = result.statistics
+        result.others.forEach { print("Anderer Mac: \($0.name), \($0.updated)") }
+        if let problem = result.syncError { print("Abgleich: \(problem)") }
         print("Dauer: \(Date().timeIntervalSince(start)) s, Antworten: \(statistics.entries.count)")
         statistics.days(30).filter { $0.tokens > 0 }.forEach { print("\($0.day): \($0.tokens)") }
         statistics.models(30).forEach { print("\($0.name): \($0.tokens)") }
         statistics.projects(30).forEach { print("Projekt \($0.name): \($0.tokens)") }
-        let estimate = UsageEstimate(history: History.load(), entries: statistics.entries)
+        statistics.devices(30).forEach { print("Mac \($0.name): \($0.tokens)") }
+        let estimate = result.estimate
         let share = estimate.share(from: Date().addingTimeInterval(-30 * 86_400))
         print("Schätzung: Abschnitte \(estimate.segments), außerhalb \(share.map { "\($0.externalPercent) % (\($0.external))" } ?? "zu wenig Daten")")
         return 0

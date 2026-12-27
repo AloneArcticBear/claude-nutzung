@@ -10,6 +10,7 @@ Kleine macOS-App für die Menüleiste, die deine Claude-Nutzung anzeigt. Ohne Se
 - Mitteilungen bei einstellbaren Schwellen und wenn das Limit wieder frei ist
 - Statistik: Verlauf, Tokens pro Tag, nach Modell und Projekt, Aktivität nach Wochentag und Uhrzeit
 - Schätzung, welcher Anteil von claude.ai und anderen Geräten kommt
+- Auf Wunsch Abgleich der Statistik mit deinen anderen Macs über iCloud Drive
 
 ## Voraussetzungen
 
@@ -35,12 +36,14 @@ Nötig sind nur die Xcode Command Line Tools (`xcode-select --install`), nicht X
 
 ## Datenschutz
 
-Alles bleibt auf dem Mac. Aus den Claude-Code-Protokollen in `~/.claude/projects` wertet die App nur Tokenzahlen, Modell, Zeitpunkt und Projektordner aus, keine Gesprächsinhalte. Der Verlauf liegt in `~/Library/Application Support/ClaudeNutzung`.
+Ohne den iCloud-Abgleich bleiben alle Statistiken auf dem Mac. Aus den Claude-Code-Protokollen in `~/.claude/projects` wertet die App nur Tokenzahlen, Modell, Zeitpunkt und Projektordner aus, keine Gesprächsinhalte. Der Verlauf liegt in `~/Library/Application Support/ClaudeNutzung`.
+
+Der Abgleich ist standardmäßig aus. Eingeschaltet legt jeder Mac eine Datei im Ordner „Claude Nutzung“ in deinem iCloud Drive ab. Darin stehen Computername, Zeitpunkte, Modelle, Projektnamen, Tokenzahlen und Antwort-IDs, aber keine Gesprächsinhalte. Beim Ausschalten wird die Datei dieses Macs wieder gelöscht.
 
 ## Grenzen
 
 - Die verwendete Schnittstelle von Claude Code (`get_usage`) ist als experimentell gekennzeichnet und kann sich ändern.
-- Tokenzahlen gibt es nur für Claude Code auf diesem Mac, nicht für Chats auf claude.ai.
+- Tokenzahlen gibt es nur für Claude Code, nicht für Chats auf claude.ai.
 - Die Herkunftsschätzung beruht auf API-Preisen als Gewichtung und ist nur ein Näherungswert.
 
 Dies ist kein offizielles Produkt von Anthropic.
