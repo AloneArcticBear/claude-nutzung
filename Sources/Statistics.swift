@@ -3,11 +3,25 @@ import Foundation
 
 /// Ein gespeicherter Messwert der Limits.
 struct HistoryPoint: Codable, Equatable {
+    /// Ab diesem Rückgang in Prozentpunkten gilt ein Limit als zurückgesetzt. Weniger kann eine Korrektur sein.
+    static let resetDrop = 10.0
+
     let date: Date
     let session: Double
     let week: Double?
     /// Fehlt bei Messwerten aus älteren Versionen.
     var sessionReset: Date?
+}
+
+extension [HistoryPoint] {
+    /// Ab wann der Wochenverbrauch zählt: normalerweise seit Wochenbeginn. Anthropic setzt Limits aber manchmal
+    /// außer der Reihe zurück, ohne die Reset-Zeit zu ändern. Dann gilt der letzte Messwert vor dem Sprung nach unten.
+    func weekStart(reset: Date) -> Date {
+        let start = reset.addingTimeInterval(-7 * 86_400)
+        let week = filter { $0.date >= start && $0.date < reset && $0.week != nil }
+        let drop = week.indices.dropFirst().last { (week[$0 - 1].week ?? 0) - (week[$0].week ?? 0) >= HistoryPoint.resetDrop }
+        return drop.map { week[$0 - 1].date } ?? start
+    }
 }
 
 /// Merkt sich die abgefragten Prozentwerte, denn Claude liefert nur den aktuellen Stand.

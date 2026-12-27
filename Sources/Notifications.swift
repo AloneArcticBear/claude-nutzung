@@ -25,6 +25,8 @@ struct NotificationPlanner: Codable, Equatable {
         var week = false
         var session = false
         var fullSessions: Int?
+        /// Seit wann der Wochenverbrauch zählt, falls nicht seit Wochenbeginn.
+        var weekStart: Date?
         /// Limits, die beim aktuellen Tempo ohnehin voll werden.
         var fillsUp: Set<String> = []
     }
@@ -101,7 +103,7 @@ struct NotificationPlanner: Codable, Equatable {
         // Ist die Woche fast verbraucht, nützt der Rest der Sitzung nichts mehr.
         let weekUsed = snapshot.windows.first { $0.id == "seven_day" }?.percent ?? 0
         guard timeLeft > 0, timeLeft <= rule.lead, unused >= rule.minimum,
-              isWeek ? Leftover.isWorthwhile(week: window, now: snapshot.fetchedAt) : weekUsed < 90 else { return nil }
+              isWeek ? Leftover.isWorthwhile(week: window, start: reminders.weekStart, now: snapshot.fetchedAt) : weekUsed < 90 else { return nil }
         let summary = Leftover.summary(resetsAt: reset, fullSessions: isWeek ? reminders.fullSessions : nil, now: snapshot.fetchedAt)
         return Message(id: "\(window.id)-rest", title: tr("Noch \(percentText(unused)) übrig", "\(percentText(unused)) still unused"),
                        body: "\(window.title). \(summary) " + tr("Ideen dafür stehen unter „Limits“.", "Find ideas for it under “Limits”."))
@@ -112,8 +114,9 @@ struct NotificationPlanner: Codable, Equatable {
     }
 
     private static func wasReset(_ old: Mark, _ window: UsageWindow) -> Bool {
-        if let before = old.reset, let after = window.resetsAt { return after.timeIntervalSince(before) > 600 }
-        return window.percent < old.percent
+        guard let before = old.reset, let after = window.resetsAt else { return window.percent < old.percent }
+        // Bei einem Sonder-Reset kann die Reset-Zeit gleich bleiben, dann verrät ihn nur der Prozentwert.
+        return after.timeIntervalSince(before) > 600 || old.percent - window.percent >= HistoryPoint.resetDrop
     }
 }
 
@@ -189,10 +192,11 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
                 fullAt[window.id] = date
             }
         }
-        let week = snapshot.windows.first { $0.id == "seven_day" }?.percent ?? 0
+        let weekWindow = snapshot.windows.first { $0.id == "seven_day" }, week = weekWindow?.percent ?? 0
         let reminders = NotificationPlanner.Reminders(
             week: settings.remindWeek, session: settings.remindSession,
-            fullSessions: Leftover.fullSessions(weekPercent: week, history: history), fillsUp: Set(fullAt.keys))
+            fullSessions: Leftover.fullSessions(weekPercent: week, history: history),
+            weekStart: weekWindow?.resetsAt.map(history.weekStart), fillsUp: Set(fullAt.keys))
         let messages = planner.messages(for: snapshot,
                                         thresholds: settings.warnEnabled ? settings.thresholds : [],
                                         announceReset: settings.announceReset,

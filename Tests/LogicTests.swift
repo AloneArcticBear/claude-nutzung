@@ -32,6 +32,7 @@ enum LogicTests {
         english()
         leftover()
         sessionLine()
+        grantedReset()
         languages()
         MainActor.assumeIsolated { languageChoice(); ownIdeas() }
         exit(failures == 0 ? 0 : 1)
@@ -59,7 +60,7 @@ enum LogicTests {
             return blocked.messages(for: UsageSnapshot(plan: "pro", windows: windows, fetchedAt: now), thresholds: [75], announceReset: true).map(\.id)
         }
         check(both(80, 100, week: 100).count == 2 && both(0, 400, week: 100) == [], "nicht als frei melden, solange die Woche voll ist")
-        check(both(80, 400, week: 60) == ["five_hour-75"] && both(0, 700, week: 60) == ["five_hour-frei"], "... sonst wie gewohnt")
+        check(both(80, 400, week: 60) == ["five_hour-75", "seven_day-frei"] && both(0, 700, week: 60) == ["five_hour-frei"], "... sonst wie gewohnt")
         let copy = try? JSONDecoder().decode(NotificationPlanner.self, from: JSONEncoder().encode(planner))
         check(copy == planner, "Zustand übersteht einen Neustart")
     }
@@ -256,6 +257,46 @@ enum LogicTests {
         settings.ideas = Leftover.ideas
         check(!settings.hasOwnIdeas, "Aufträge: ohne Änderung folgen sie der Sprache")
         settings.resetIdeas()
+    }
+
+    /// Anthropic setzt Limits manchmal außer der Reihe zurück. Die Reset-Zeit kann dabei gleich bleiben.
+    static func grantedReset() {
+        func week(_ percent: Double, hours: Double?) -> UsageWindow {
+            UsageWindow(id: "seven_day", percent: percent, resetsAt: hours.map { after($0 * 60) })
+        }
+        for (name, reset) in [("gleiche Reset-Zeit", 60.0), ("spätere Reset-Zeit", 300), ("frühere Reset-Zeit", 20), ("ohne Reset-Zeit", nil)] as [(String, Double?)] {
+            var planner = NotificationPlanner()
+            func send(_ percent: Double, _ minutes: Double?) -> [String] {
+                let window = UsageWindow(id: "five_hour", percent: percent, resetsAt: minutes.map(after))
+                return planner.messages(for: snapshot(window), thresholds: [75, 90], announceReset: true).map(\.id)
+            }
+            _ = send(92, 60)
+            check(send(0, reset) == ["five_hour-frei"], "Sonder-Reset, \(name): meldet wieder frei")
+            check(send(2, reset) == [] && send(76, reset) == ["five_hour-75"], "Sonder-Reset, \(name): warnt danach neu")
+        }
+        var steady = NotificationPlanner()
+        func small(_ percent: Double) -> [String] { steady.messages(for: snapshot(session(percent, resetIn: 60)), thresholds: [75], announceReset: true).map(\.id) }
+        check(small(77) == ["five_hour-75"] && small(74) == [] && small(76) == [], "Kleine Korrektur nach unten ist kein Reset")
+
+        // Nach vier Tagen von 80 auf 0 zurückgesetzt, seitdem in einem Tag 30 % verbraucht. Zwei Tage bleiben.
+        func point(_ hours: Double, _ percent: Double) -> HistoryPoint { HistoryPoint(date: after(hours * 60), session: 0, week: percent) }
+        let history = (0...96).map { point(Double($0) - 120, Double($0) / 1.2) } + (1...24).map { point(Double($0) - 24, Double($0) * 1.25) }
+        check(Forecast.make(for: week(30, hours: 48), history: history, now: now) == .lastsUntilReset, "Sonder-Reset: 30 % am Tag reichen noch zwei Tage")
+        let fast = history.map { HistoryPoint(date: $0.date, session: 0, week: $0.date > after(-24 * 60) ? ($0.week ?? 0) * 2 : $0.week) }
+        if case .fullAt(let date)? = Forecast.make(for: week(60, hours: 48), history: fast, now: now) {
+            check(abs(date.timeIntervalSince(after(16 * 60))) < 2 * 3600, "Sonder-Reset: Wochenprognose zählt ab dem Reset")
+        } else { check(false, "Sonder-Reset: Wochenprognose zählt ab dem Reset") }
+        func advice(_ percent: Double, _ hours: Double?, _ history: [HistoryPoint]) -> Leftover.Advice? {
+            Leftover.advice(for: UsageSnapshot(plan: "pro", windows: [week(percent, hours: hours)], fetchedAt: now), history: history, now: now)
+        }
+        check(advice(33, 48, history) == .notNeeded, "Sonder-Reset: Empfehlung zählt ab dem Reset")
+        let justNow = history.prefix(97).map { HistoryPoint(date: $0.date.addingTimeInterval(23 * 3600), session: 0, week: $0.week) } + [point(0, 0)]
+        if case .now(let unused)? = advice(0, 20, justNow) { check(unused == 100, "Sonder-Reset kurz vor Wochenende: lohnt sich jetzt") }
+        else { check(false, "Sonder-Reset kurz vor Wochenende: lohnt sich jetzt") }
+        check(advice(0, 100, justNow) == .tooEarly && advice(0, nil, justNow) == nil, "Sonder-Reset früh in der Woche: noch keine Empfehlung")
+        // Schlief der Mac über den normalen Wochen-Reset, ist das kein Sonder-Reset.
+        let asleep = [point(-60, 80), point(-1, 40), point(0, 40)]
+        check(Forecast.make(for: week(40, hours: 120), history: asleep, now: now) == Forecast.make(for: week(40, hours: 120), history: [], now: now), "Normaler Wochen-Reset ändert die Prognose nicht")
     }
 
     static func sessionLine() {

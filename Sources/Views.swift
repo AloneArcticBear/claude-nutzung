@@ -284,7 +284,7 @@ struct UsageView: View {
 
     private var leftover: String? {
         guard let snapshot = store.snapshot, let week = snapshot.windows.first(where: { $0.id == "seven_day" }),
-              let reset = week.resetsAt else { return nil }
+              let reset = week.resetsAt, reset > Date() else { return nil }
         let sessions = Leftover.fullSessions(weekPercent: week.percent, history: store.history)
         return tr("Diese Woche sind noch \(percentText(100 - week.percent)) übrig.", "\(percentText(100 - week.percent)) of this week’s limit is left.")
             + " " + Leftover.summary(resetsAt: reset, fullSessions: sessions, now: Date())

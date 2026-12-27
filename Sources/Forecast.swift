@@ -35,7 +35,7 @@ enum Forecast: Equatable {
         }
     }
 
-    /// Sitzung: Tempo der letzten Stunde. Alle anderen Fenster: Durchschnitt seit Wochenbeginn.
+    /// Sitzung: Tempo der letzten Stunde. Alle anderen Fenster: Durchschnitt seit Wochenbeginn oder Sonder-Reset.
     static func make(for window: UsageWindow, history: [HistoryPoint], now: Date) -> Forecast? {
         guard let reset = window.resetsAt, reset > now, window.id != "extra_usage" else { return nil }
         if window.percent >= 100 { return .reached }
@@ -52,7 +52,7 @@ enum Forecast: Equatable {
             start = first.date
             rise = window.percent - first.session
         } else {
-            start = reset.addingTimeInterval(-7 * 86_400)
+            start = history.weekStart(reset: reset)
             guard now.timeIntervalSince(start) >= 12 * 3600 else { return nil }
             rise = window.percent
         }

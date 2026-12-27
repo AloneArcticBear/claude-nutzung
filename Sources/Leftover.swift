@@ -61,21 +61,22 @@ enum Leftover {
     /// Weniger Rest ist den Aufwand nicht wert.
     private static let worthwhile = 10.0
 
-    /// Was beim bisherigen Tempo zum Wochen-Reset übrig bliebe. Erst nach einem Tag aussagekräftig.
-    static func projectedUnused(week: UsageWindow, now: Date) -> Double? {
+    /// Was beim bisherigen Tempo zum Wochen-Reset übrig bliebe. Erst nach einem Tag aussagekräftig,
+    /// außer das Wochenende ist schon nah, weil es kurz davor einen Sonder-Reset gab.
+    static func projectedUnused(week: UsageWindow, start: Date?, now: Date) -> Double? {
         guard let reset = week.resetsAt, reset > now else { return nil }
-        let length = 7 * 86_400.0, elapsed = length - reset.timeIntervalSince(now)
-        guard elapsed >= 86_400 else { return nil }
-        return max(0, 100 - week.percent * length / elapsed)
+        let left = reset.timeIntervalSince(now), elapsed = now.timeIntervalSince(start ?? reset.addingTimeInterval(-7 * 86_400))
+        guard elapsed >= 86_400 || left <= self.week.lead else { return nil }
+        return max(0, 100 - week.percent * (1 + left / max(elapsed, 86_400)))
     }
 
-    static func isWorthwhile(week: UsageWindow, now: Date) -> Bool {
-        projectedUnused(week: week, now: now).map { $0 >= worthwhile } ?? false
+    static func isWorthwhile(week: UsageWindow, start: Date?, now: Date) -> Bool {
+        projectedUnused(week: week, start: start, now: now).map { $0 >= worthwhile } ?? false
     }
 
     static func advice(for snapshot: UsageSnapshot, history: [HistoryPoint], now: Date) -> Advice? {
         guard let week = snapshot.windows.first(where: { $0.id == "seven_day" }), let reset = week.resetsAt, reset > now else { return nil }
-        guard let unused = projectedUnused(week: week, now: now) else { return .tooEarly }
+        guard let unused = projectedUnused(week: week, start: history.weekStart(reset: reset), now: now) else { return .tooEarly }
         guard unused >= worthwhile else { return .notNeeded }
         // So früh anfangen, dass der Rest in volle Sitzungen passt. Ohne eigenen Verlauf zwei Tage vorher.
         let days = weekPerSession(history).map { max(1, unused / $0 / sessionsPerDay) } ?? 2
