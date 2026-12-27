@@ -15,13 +15,21 @@ Kleine macOS-App für die Menüleiste, die deine Claude-Nutzung anzeigt. Ohne Se
 
 - macOS 14 oder neuer
 - [Claude Code](https://code.claude.com/docs/en/setup), angemeldet mit einem Claude-Abo
-- Xcode Command Line Tools (`xcode-select --install`), Xcode selbst ist nicht nötig
 
-## Bauen
+## Installieren
+
+1. `Claude-Nutzung.zip` unter [Releases](https://github.com/AloneArcticBear/claude-nutzung/releases/latest) laden und entpacken.
+2. „Claude Nutzung“ in den Ordner „Programme“ ziehen und öffnen.
+3. Die App ist nicht mit einem Apple-Entwicklerkonto signiert, deshalb blockiert macOS den ersten Start. Unter **Systemeinstellungen → Datenschutz & Sicherheit** auf **Dennoch öffnen** klicken. Wer das nicht möchte, baut die App selbst.
+
+## Selbst bauen
+
+Nötig sind nur die Xcode Command Line Tools (`xcode-select --install`), nicht Xcode selbst.
 
 ```bash
 ./build.sh           # baut nach build/
 ./build.sh install   # baut, installiert nach /Applications und startet die App
+./build.sh release   # baut für Apple Silicon und Intel und packt ein ZIP
 ./test.sh            # Logiktests
 ```
 
@@ -36,3 +44,7 @@ Alles bleibt auf dem Mac. Aus den Claude-Code-Protokollen in `~/.claude/projects
 - Die Herkunftsschätzung beruht auf API-Preisen als Gewichtung und ist nur ein Näherungswert.
 
 Dies ist kein offizielles Produkt von Anthropic.
+
+## Lizenz
+
+[MIT](LICENSE)

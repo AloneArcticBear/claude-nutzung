@@ -2,6 +2,7 @@
 #claude
 # Aufruf: ./build.sh          baut nur
 #         ./build.sh install  baut und installiert nach /Applications
+#         ./build.sh release  baut für Apple Silicon und Intel und packt ein ZIP
 # Baut "build/Claude Nutzung.app". Braucht nur die Xcode Command Line Tools.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -35,10 +36,25 @@ if [ ! -f build/AppIcon.icns ] || [ Tools/icon.swift -nt build/AppIcon.icns ]; t
 fi
 cp build/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
-swiftc -O -swift-version 5 -parse-as-library -target "$(uname -m)-apple-macosx14.0" \
-  Sources/*.swift -o "$APP/Contents/MacOS/ClaudeNutzung"
+compile() {
+  swiftc -O -swift-version 5 -parse-as-library -target "$1-apple-macosx14.0" Sources/*.swift -o "$2"
+}
+BINARY="$APP/Contents/MacOS/ClaudeNutzung"
+if [ "${1:-}" = "release" ]; then
+  compile arm64 build/ClaudeNutzung-arm64
+  compile x86_64 build/ClaudeNutzung-x86_64
+  lipo -create build/ClaudeNutzung-arm64 build/ClaudeNutzung-x86_64 -output "$BINARY"
+else
+  compile "$(uname -m)" "$BINARY"
+fi
 codesign --force --sign - "$APP"
 echo "Fertig: $PWD/$APP"
+
+if [ "${1:-}" = "release" ]; then
+  rm -f build/Claude-Nutzung.zip
+  ditto -c -k --keepParent "$APP" build/Claude-Nutzung.zip
+  echo "Paket: $PWD/build/Claude-Nutzung.zip"
+fi
 
 if [ "${1:-}" = "install" ]; then
   TARGET="/Applications/Claude Nutzung.app"
