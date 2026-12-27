@@ -32,6 +32,11 @@ enum History {
     }
 }
 
+/// Kennung für Nutzung ohne Projektordner. Sie steht so auch in den abgeglichenen Dateien.
+let noProject = "Ohne Projekt"
+
+func projectTitle(_ project: String) -> String { project == noProject ? tr(noProject, "No project") : project }
+
 /// Tokens zu einem Namen (Modell oder Projekt).
 struct NamedTokens: Identifiable, Equatable {
     let name: String
@@ -55,16 +60,19 @@ struct TokenStatistics: Equatable {
         let model: String
         let project: String
         let device: String
+        let deviceID: String
         let tokens: Int
         let cost: Double
 
-        init(id: String, date: Date, model: String, project: String, device: String, tokens: Int, cost: Double) {
+        init(id: String, date: Date, model: String, project: String, device: String,
+             deviceID: String = CloudSync.ownID, tokens: Int, cost: Double) {
             self.id = id
             self.date = date
             day = Calendar.current.startOfDay(for: date)
             self.model = model
             self.project = project
             self.device = device
+            self.deviceID = deviceID
             self.tokens = tokens
             self.cost = cost
         }
@@ -87,6 +95,12 @@ struct TokenStatistics: Equatable {
 
     func devices(_ count: Int, now: Date = Date()) -> [NamedTokens] { ranking(count, by: \.device, now: now) }
 
+    /// Gegenwert nach API-Preisen.
+    func cost(_ count: Int, now: Date = Date()) -> Double {
+        guard let first = days(count, now: now).first?.day else { return 0 }
+        return entries.reduce(0) { $1.day >= first ? $0 + $1.cost : $0 }
+    }
+
     /// Tokens nach Wochentag (0 = Montag) und Stunde der letzten 30 Tage.
     func heatmap(now: Date = Date()) -> [[Int]] {
         var grid = Array(repeating: Array(repeating: 0, count: 24), count: 7)
@@ -106,17 +120,17 @@ struct TokenStatistics: Equatable {
             .sorted { ($0.tokens, $1.name) > ($1.tokens, $0.name) }
     }
 
-    /// Blockiert, daher nur im Hintergrund aufrufen.
-    static func scan(now: Date = Date()) -> TokenStatistics {
+    /// Blockiert, daher nur im Hintergrund aufrufen. "allFiles" liest auch ältere Protokolle als 31 Tage.
+    static func scan(now: Date = Date(), allFiles: Bool = false) -> TokenStatistics {
         let root = ProcessInfo.processInfo.environment["CLAUDE_USAGE_PROJECTS"].map { URL(fileURLWithPath: $0) }
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/projects")
-        let oldest = now.addingTimeInterval(-31 * 86_400)
+        let oldest = allFiles ? .distantPast : now.addingTimeInterval(-31 * 86_400)
         let keys: [URLResourceKey] = [.contentModificationDateKey]
         let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys)?
             .compactMap { $0 as? URL }
             .filter {
                 $0.pathExtension == "jsonl"
-                    && (try? $0.resourceValues(forKeys: Set(keys)).contentModificationDate).flatMap { $0 } ?? .distantPast > oldest
+                    && (allFiles || (try? $0.resourceValues(forKeys: Set(keys)).contentModificationDate).flatMap { $0 } ?? .distantPast > oldest)
             } ?? []
 
         // Eine Antwort steht oft mehrfach im Protokoll, daher zählt jede ID nur einmal.
@@ -165,7 +179,7 @@ struct TokenStatistics: Equatable {
     /// das "cwd"-Feld, das genau zu diesem Ordner passt.
     private static func projectName(folder: String, data: Data) -> String {
         if folder.contains("-scratch-workspaces-") || folder.hasPrefix("-private-tmp") || folder.hasPrefix("-tmp") {
-            return "Ohne Projekt"
+            return noProject
         }
         let marker = Data("\"cwd\"".utf8)
         for line in data.split(separator: 0x0A).lazy.filter({ $0.range(of: marker) != nil }).prefix(50) {

@@ -3,21 +3,40 @@ import AppKit
 import Charts
 import SwiftUI
 
-func compact(_ value: Int) -> String {
-    value.formatted(.number.notation(.compactName).precision(.significantDigits(1...3)).locale(german))
-}
-
 enum Tab: String, CaseIterable, Identifiable {
     case limits, statistics, settings
     var id: String { rawValue }
-    var title: String { ["limits": "Limits", "statistics": "Statistik", "settings": "Optionen"][rawValue]! }
+    var title: String {
+        switch self {
+        case .limits: return "Limits"
+        case .statistics: return tr("Statistik", "Statistics")
+        case .settings: return tr("Optionen", "Options")
+        }
+    }
 }
 
 enum StatisticsPage: String, CaseIterable, Identifiable {
     case overview, tokens, projects, times
     var id: String { rawValue }
     var title: String {
-        ["overview": "Verlauf", "tokens": "Tokens", "projects": "Projekte", "times": "Zeiten"][rawValue]!
+        switch self {
+        case .overview: return tr("Verlauf", "History")
+        case .tokens: return "Tokens"
+        case .projects: return tr("Projekte", "Projects")
+        case .times: return tr("Zeiten", "Times")
+        }
+    }
+}
+
+enum SettingsPage: String, CaseIterable, Identifiable {
+    case display, notifications, general
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .display: return tr("Anzeige", "Display")
+        case .notifications: return tr("Mitteilungen", "Notifications")
+        case .general: return tr("Allgemein", "General")
+        }
     }
 }
 
@@ -26,10 +45,15 @@ enum StatisticsPage: String, CaseIterable, Identifiable {
 final class ViewState: ObservableObject {
     @Published var tab: Tab
     @Published var page: StatisticsPage = .overview
+    /// Tage, 0 steht für die Monatsansicht.
     @Published var range = 7
+    @Published var settingsPage: SettingsPage = .display
+    @Published var shortcutFailed = false
     @Published var hoveredCell: [Int]?
     @Published var selectedDay: Date?
     @Published var selectedTime: Date?
+    @Published var selectedMonth: String?
+    var exportCSV: () -> Void = {}
 
     init(tab: Tab = .limits) { self.tab = tab }
 }
@@ -38,18 +62,19 @@ struct UsageView: View {
     @ObservedObject var store: UsageStore
     @ObservedObject var settings: Settings
     @ObservedObject var notifier: Notifier
+    @ObservedObject var updater: Updater
     @ObservedObject var state: ViewState
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("Claude-Nutzung").font(.headline)
+                Text(tr("Claude-Nutzung", "Claude usage")).font(.headline)
                 Spacer()
                 if let plan = store.snapshot?.plan {
                     Text(plan.capitalized).font(.caption).foregroundStyle(.secondary)
                 }
             }
-            Picker("Ansicht", selection: $state.tab) {
+            Picker(tr("Ansicht", "View"), selection: $state.tab) {
                 ForEach(Tab.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
@@ -58,13 +83,15 @@ struct UsageView: View {
             case .limits: limits
             case .statistics: StatisticsView(store: store, state: state, color: Color(nsColor: settings.colorMode.base),
                                               showsGradient: settings.colorMode == .traffic)
-            case .settings: SettingsView(store: store, settings: settings, notifier: notifier)
+            case .settings: SettingsView(store: store, settings: settings, notifier: notifier, updater: updater, state: state)
             }
             Divider()
             footer
         }
         .padding(16)
         .frame(width: 340)
+        // Beim Sprachwechsel alles neu aufbauen.
+        .id(Language.isGerman)
     }
 
     @ViewBuilder
@@ -75,9 +102,18 @@ struct UsageView: View {
                           forecast: Forecast.make(for: window, history: store.history, now: snapshot.fetchedAt))
             }
         } else if store.error == nil {
-            Text("Wird geladen …").foregroundStyle(.secondary)
+            Text(tr("Wird geladen …", "Loading …")).foregroundStyle(.secondary)
         }
         if let error = store.error { errorSection(error) }
+        if let version = updater.available {
+            HStack {
+                Label(tr("Version \(version) ist da", "Version \(version) is available"), systemImage: "arrow.down.circle")
+                    .fontWeight(.medium)
+                Spacer()
+                Link(tr("Laden", "Download"), destination: UpdateCheck.page)
+            }
+            .font(.callout)
+        }
     }
 
     private func errorSection(_ error: UsageError) -> some View {
@@ -87,13 +123,13 @@ struct UsageView: View {
                 .fixedSize(horizontal: false, vertical: true)
             if error == .notLoggedIn {
                 if store.isLoggingIn {
-                    Text("Bitte im Browser bestätigen …").font(.caption).foregroundStyle(.secondary)
-                    Button("Abbrechen") { store.cancelLogin() }
+                    Text(tr("Bitte im Browser bestätigen …", "Please confirm in your browser …")).font(.caption).foregroundStyle(.secondary)
+                    Button(tr("Abbrechen", "Cancel")) { store.cancelLogin() }
                 } else {
-                    Button("Mit Claude anmelden") { store.login() }
+                    Button(tr("Mit Claude anmelden", "Sign in with Claude")) { store.login() }
                 }
             } else if error == .cliMissing {
-                Link("Claude Code installieren", destination: URL(string: "https://code.claude.com/docs/en/setup")!)
+                Link(tr("Claude Code installieren", "Install Claude Code"), destination: URL(string: "https://code.claude.com/docs/en/setup")!)
             }
         }
     }
@@ -102,17 +138,19 @@ struct UsageView: View {
         HStack {
             VStack(alignment: .leading, spacing: 1) {
                 if let date = store.snapshot?.fetchedAt {
-                    Text("Stand \(date.formatted(Date.FormatStyle(locale: german).hour().minute()))")
+                    let time = date.formatted(Date.FormatStyle(locale: appLocale).hour().minute())
+                    Text(tr("Stand \(time)", "As of \(time)"))
                 }
-                Text("Aktualisiert alle \(settings.intervalMinutes) Min.")
+                Text(settings.intervalMinutes == 1 ? tr("Aktualisiert jede Minute", "Updates every minute")
+                     : tr("Aktualisiert alle \(settings.intervalMinutes) Min.", "Updates every \(settings.intervalMinutes) min"))
             }
             .font(.caption).foregroundStyle(.secondary)
             Spacer()
             Button { store.refresh() } label: { Image(systemName: "arrow.clockwise") }
                 .disabled(store.isLoading)
-                .help("Jetzt aktualisieren")
-                .accessibilityLabel("Jetzt aktualisieren")
-            Button("Beenden") { NSApp.terminate(nil) }
+                .help(tr("Jetzt aktualisieren", "Refresh now"))
+                .accessibilityLabel(tr("Jetzt aktualisieren", "Refresh now"))
+            Button(tr("Beenden", "Quit")) { NSApp.terminate(nil) }
         }
     }
 }
@@ -129,9 +167,9 @@ struct WindowRow: View {
                 Spacer()
                 // Warnung nie nur über die Farbe, sonst fehlt sie in den einfarbigen Modi.
                 if window.percent >= 90 {
-                    Image(systemName: "exclamationmark.triangle.fill").accessibilityLabel("Fast aufgebraucht")
+                    Image(systemName: "exclamationmark.triangle.fill").accessibilityLabel(tr("Fast aufgebraucht", "Almost used up"))
                 }
-                Text("\(Int(window.percent.rounded())) %").monospacedDigit().fontWeight(.medium)
+                Text(percentText(window.percent)).monospacedDigit().fontWeight(.medium)
             }
             .font(.callout)
             Meter(fraction: window.percent / 100, color: Color(nsColor: mode.base), showsGradient: mode == .traffic)
@@ -152,8 +190,8 @@ struct WindowRow: View {
 
     private var resetText: String? {
         guard let date = window.resetsAt else { return nil }
-        if date <= Date() { return "Wurde gerade zurückgesetzt" }
-        return "Reset \(relativeTime(date))"
+        if date <= Date() { return tr("Wurde gerade zurückgesetzt", "Was just reset") }
+        return tr("Reset \(relativeTime(date))", "Resets \(relativeTime(date))")
     }
 }
 
@@ -192,7 +230,7 @@ struct StatisticsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Picker("Statistik", selection: $state.page) {
+            Picker(tr("Statistik", "Statistics"), selection: $state.page) {
                 ForEach(StatisticsPage.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
@@ -204,12 +242,13 @@ struct StatisticsView: View {
             if let statistics = store.statistics {
                 switch state.page {
                 case .overview: origin
-                case .tokens: tokens(statistics)
+                case .tokens:
+                    if state.range == 0 { months } else { tokens(statistics) }
                 case .projects: projects(statistics)
                 case .times: times(statistics)
                 }
             } else {
-                Text("Protokolle werden ausgewertet …").font(.callout).foregroundStyle(.secondary)
+                Text(tr("Protokolle werden ausgewertet …", "Reading logs …")).font(.callout).foregroundStyle(.secondary)
             }
         }
         .onAppear { store.refreshStatistics() }
@@ -248,24 +287,24 @@ struct StatisticsView: View {
         let selected = state.selectedTime.flatMap { time in
             points.min { abs($0.date.timeIntervalSince(time)) < abs($1.date.timeIntervalSince(time)) }
         }
-        header("Sitzung, letzte 24 Stunden", detail: selected.map {
-            "\($0.date.formatted(Date.FormatStyle(locale: german).hour().minute())): \(Int($0.percent.rounded())) %"
+        header(tr("Sitzung, letzte 24 Stunden", "Session, last 24 hours"), detail: selected.map {
+            "\($0.date.formatted(Date.FormatStyle(locale: appLocale).hour().minute())): \(percentText($0.percent))"
         })
         if points.count < 2 {
-            Text("Der Verlauf füllt sich ab jetzt mit jeder Aktualisierung.")
+            Text(tr("Der Verlauf füllt sich ab jetzt mit jeder Aktualisierung.", "The history fills up from now on with every update."))
                 .font(.caption).foregroundStyle(.secondary)
         } else {
             Chart {
                 ForEach(points) { point in
-                    LineMark(x: .value("Zeit", point.date), y: .value("Prozent", point.percent),
-                             series: .value("Abschnitt", point.segment))
+                    LineMark(x: .value(tr("Zeit", "Time"), point.date), y: .value(tr("Prozent", "Percent"), point.percent),
+                             series: .value(tr("Abschnitt", "Segment"), point.segment))
                         .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                         .foregroundStyle(lineStyle)
                         .alignsMarkStylesWithPlotArea()
                 }
                 if let selected {
-                    RuleMark(x: .value("Zeit", selected.date)).foregroundStyle(Color.secondary.opacity(0.4))
-                    PointMark(x: .value("Zeit", selected.date), y: .value("Prozent", selected.percent))
+                    RuleMark(x: .value(tr("Zeit", "Time"), selected.date)).foregroundStyle(Color.secondary.opacity(0.4))
+                    PointMark(x: .value(tr("Zeit", "Time"), selected.date), y: .value(tr("Prozent", "Percent"), selected.percent))
                         .symbolSize(64)
                         .foregroundStyle(showsGradient ? Color(nsColor: UsageGradient.color(selected.percent)) : color)
                 }
@@ -275,12 +314,12 @@ struct StatisticsView: View {
             .chartYAxis {
                 AxisMarks(values: [0, 50, 100]) { value in
                     AxisGridLine().foregroundStyle(Color.primary.opacity(0.1))
-                    AxisValueLabel { Text("\(value.as(Int.self) ?? 0) %") }
+                    AxisValueLabel { Text(percentText(value.as(Int.self) ?? 0)) }
                 }
             }
             .chartXAxis {
                 AxisMarks(values: .stride(by: .hour, count: 6)) { _ in
-                    AxisValueLabel(format: Date.FormatStyle(locale: german).hour().minute())
+                    AxisValueLabel(format: Date.FormatStyle(locale: appLocale).hour().minute())
                 }
             }
             .chartXSelection(value: $state.selectedTime)
@@ -300,15 +339,15 @@ struct StatisticsView: View {
         }
         rangePicker
         HStack(alignment: .top) {
-            tile("Heute", days.last?.tokens ?? 0)
-            tile("\(range) Tage", total)
-            tile("Ø pro Tag", total / range)
+            tile(tr("Heute", "Today"), compact(days.last?.tokens ?? 0))
+            tile(tr("\(range) Tage", "\(range) days"), compact(total))
+            tile(tr("Ø pro Tag", "Avg. per day"), compact(total / range))
         }
-        header("Tokens pro Tag", detail: selected.map {
-            "\($0.day.formatted(Date.FormatStyle(locale: german).weekday(.abbreviated).day().month(.abbreviated))): \(compact($0.tokens))"
+        header(tr("Tokens pro Tag", "Tokens per day"), detail: selected.map {
+            "\($0.day.formatted(Date.FormatStyle(locale: appLocale).weekday(.abbreviated).day().month(.abbreviated))): \(compact($0.tokens))"
         })
         Chart(days) { day in
-            BarMark(x: .value("Tag", day.day, unit: .day), y: .value("Tokens", day.tokens),
+            BarMark(x: .value(tr("Tag", "Day"), day.day, unit: .day), y: .value("Tokens", day.tokens),
                     width: .fixed(range == 7 ? 22 : range == 14 ? 13 : 6))
                 .clipShape(UnevenRoundedRectangle(topLeadingRadius: 3, topTrailingRadius: 3))
                 .foregroundStyle(color.opacity(selected == nil || selected == day ? 1 : 0.4))
@@ -322,36 +361,101 @@ struct StatisticsView: View {
         .chartXAxis {
             AxisMarks(values: .stride(by: .day, count: range == 7 ? 1 : range == 14 ? 3 : 7)) { _ in
                 AxisValueLabel(format: range == 7
-                    ? Date.FormatStyle(locale: german).weekday(.abbreviated)
-                    : Date.FormatStyle(locale: german).day().month(.twoDigits), centered: range == 7)
+                    ? Date.FormatStyle(locale: appLocale).weekday(.abbreviated)
+                    : Date.FormatStyle(locale: appLocale).day().month(.twoDigits), centered: range == 7)
             }
         }
         .chartXSelection(value: $state.selectedDay)
         .frame(height: 110)
 
+        breakdown(models: models, devices: statistics.devices(range), value: statistics.cost(range),
+                  period: tr("\(range) Tage", "\(range) days"))
+    }
+
+    @ViewBuilder
+    private func breakdown(models: [NamedTokens], devices: [NamedTokens], value: Double, period: String) -> some View {
         if !models.isEmpty {
-            header("Nach Modell", detail: nil)
+            header(tr("Nach Modell", "By model"), detail: nil)
             ranking(models, limit: 5, nameWidth: 84)
         }
         if !store.otherDevices.isEmpty {
-            header("Nach Mac", detail: nil)
-            ranking(statistics.devices(range), limit: 5, nameWidth: 120)
+            header(tr("Nach Mac", "By Mac"), detail: nil)
+            ranking(devices, limit: 5, nameWidth: 120)
         }
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(tr("Gegenwert, \(period)", "API value, \(period)")).fontWeight(.medium)
+                Spacer()
+                Text("≈ \(dollars(value))").fontWeight(.semibold).monospacedDigit()
+            }
+            .font(.callout)
+            Text(tr("So viel hätte dieselbe Nutzung über die API etwa gekostet, Cache eingerechnet.",
+                    "Roughly what the same usage would have cost through the API, including cache."))
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
         tokenNote
     }
 
+    // MARK: Monate
+
+    @ViewBuilder
+    private var months: some View {
+        if let longTerm = store.longTerm {
+            let months = longTerm.months()
+            let current = months[months.count - 1]
+            let selected = months.first { $0.shortName == state.selectedMonth }
+            rangePicker
+            HStack(alignment: .top) {
+                tile(current.name, compact(current.tokens))
+                tile(tr("Vormonat", "Last month"), months.count > 1 ? compact(months[months.count - 2].tokens) : "–")
+                tile(tr("12 Monate", "12 months"), compact(months.reduce(0) { $0 + $1.tokens }))
+            }
+            header(tr("Tokens pro Monat", "Tokens per month"), detail: selected.map {
+                "\($0.name): \(compact($0.tokens)), ≈ \(dollars($0.cost))"
+            })
+            Chart(months) { month in
+                BarMark(x: .value(tr("Monat", "Month"), month.shortName), y: .value("Tokens", month.tokens),
+                        width: .fixed(months.count > 7 ? 14 : 22))
+                    .clipShape(UnevenRoundedRectangle(topLeadingRadius: 3, topTrailingRadius: 3))
+                    .foregroundStyle(color.opacity(selected == nil || selected == month ? 1 : 0.4))
+            }
+            .chartYAxis {
+                AxisMarks(values: .automatic(desiredCount: 3)) { value in
+                    AxisGridLine().foregroundStyle(Color.primary.opacity(0.1))
+                    AxisValueLabel { Text(compact(value.as(Int.self) ?? 0)) }
+                }
+            }
+            .chartXAxis { AxisMarks { _ in AxisValueLabel() } }
+            .chartXSelection(value: $state.selectedMonth)
+            .frame(height: 110)
+            if let comparison = longTerm.comparison() {
+                Text(comparison).font(.callout).fixedSize(horizontal: false, vertical: true)
+            }
+            if let note = longTerm.coverageNote() {
+                Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            breakdown(models: longTerm.ranking(by: \.model), devices: longTerm.ranking(by: \.device),
+                      value: current.cost, period: current.name)
+        }
+    }
+
     private var rangePicker: some View {
-        Picker("Zeitraum", selection: $state.range) {
-            Text("7 Tage").tag(7)
-            Text("14 Tage").tag(14)
-            Text("30 Tage").tag(30)
+        Picker(tr("Zeitraum", "Period"), selection: $state.range) {
+            Text(tr("7 Tage", "7 days")).tag(7)
+            Text(tr("14 Tage", "14 days")).tag(14)
+            Text(tr("30 Tage", "30 days")).tag(30)
+            Text(tr("Monate", "Months")).tag(0)
         }
         .pickerStyle(.segmented)
         .labelsHidden()
     }
 
     private var tokenNote: some View {
-        Text("Nur Claude Code auf \(store.otherDevices.isEmpty ? "diesem Mac" : "deinen \(store.otherDevices.count + 1) Macs"), ohne aus dem Cache gelesene Tokens.")
+        let count = store.otherDevices.count + 1
+        return Text(tr("Nur Claude Code auf \(count == 1 ? "diesem Mac" : "deinen \(count) Macs"), ohne Cache-Lesezugriffe.",
+                       "Claude Code on \(count == 1 ? "this Mac" : "your \(count) Macs") only, tokens without cache reads."))
             .font(.caption).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -361,7 +465,7 @@ struct StatisticsView: View {
             ForEach(items.prefix(limit)) { rankingRow($0, max: items[0].tokens, nameWidth: nameWidth) }
             if items.count > limit {
                 let rest = items.dropFirst(limit).reduce(0) { $0 + $1.tokens }
-                rankingRow(NamedTokens(name: "Weitere (\(items.count - limit))", tokens: rest),
+                rankingRow(NamedTokens(name: tr("Weitere (\(items.count - limit))", "Others (\(items.count - limit))"), tokens: rest),
                            max: items[0].tokens, nameWidth: nameWidth)
             }
         }
@@ -371,33 +475,38 @@ struct StatisticsView: View {
 
     @ViewBuilder
     private func projects(_ statistics: TokenStatistics) -> some View {
-        let projects = statistics.projects(range)
+        let projects = range == 0 ? store.longTerm?.ranking(by: \.project) ?? [] : statistics.projects(range)
         rangePicker
-        header("Tokens pro Projekt", detail: nil)
+        header(tr("Tokens pro Projekt", "Tokens per project"), detail: range == 0 ? tr("12 Monate", "12 months") : nil)
         if projects.isEmpty {
-            Text("In diesem Zeitraum gab es keine Nutzung.").font(.caption).foregroundStyle(.secondary)
+            Text(tr("In diesem Zeitraum gab es keine Nutzung.", "No usage in this period.")).font(.caption).foregroundStyle(.secondary)
         } else {
-            ranking(projects, limit: 8, nameWidth: 120)
+            ranking(projects.map { NamedTokens(name: projectTitle($0.name), tokens: $0.tokens) }, limit: 8, nameWidth: 120)
         }
         tokenNote
     }
 
     // MARK: Aktivität nach Wochentag und Uhrzeit
 
-    private static let weekdays = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
+    private static var weekdays: [String] {
+        Language.isGerman ? ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"] : ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    }
+
+    private static func hours(_ start: Int, _ end: Int) -> String { tr("\(start)–\(end) Uhr", "\(start):00–\(end):00") }
 
     @ViewBuilder
     private func times(_ statistics: TokenStatistics) -> some View {
         let grid = statistics.heatmap()
         let highest = grid.joined().max() ?? 0
-        header("Wann nutzt du Claude Code?", detail: state.hoveredCell.map {
-            "\(Self.weekdays[$0[0]]) \($0[1])–\($0[1] + 1) Uhr: \(compact(grid[$0[0]][$0[1]]))"
+        let dayWidth: CGFloat = Language.isGerman ? 20 : 26
+        header(tr("Wann nutzt du Claude Code?", "When do you use Claude Code?"), detail: state.hoveredCell.map {
+            "\(Self.weekdays[$0[0]]) \(Self.hours($0[1], $0[1] + 1)): \(compact(grid[$0[0]][$0[1]]))"
         })
         VStack(alignment: .leading, spacing: 2) {
             ForEach(0..<7, id: \.self) { day in
                 HStack(spacing: 2) {
                     Text(Self.weekdays[day]).font(.caption).foregroundStyle(.secondary)
-                        .frame(width: 20, alignment: .leading)
+                        .frame(width: dayWidth, alignment: .leading)
                     ForEach(0..<24, id: \.self) { hour in
                         RoundedRectangle(cornerRadius: 2)
                             .fill(cellColor(grid[day][hour], highest))
@@ -412,21 +521,21 @@ struct StatisticsView: View {
                 .accessibilityLabel("\(Self.weekdays[day]): \(compact(grid[day].reduce(0, +))) Tokens")
             }
             HStack(spacing: 0) {
-                Color.clear.frame(width: 22, height: 1)
+                Color.clear.frame(width: dayWidth + 2, height: 1)
                 ForEach([0, 6, 12, 18], id: \.self) { hour in
-                    Text("\(hour) Uhr").frame(maxWidth: .infinity, alignment: .leading)
+                    Text(tr("\(hour) Uhr", "\(hour):00")).frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .font(.caption).foregroundStyle(.secondary)
         }
         HStack(spacing: 3) {
-            Text("Wenig")
+            Text(tr("Wenig", "Less"))
             ForEach(0..<5, id: \.self) { level in
                 RoundedRectangle(cornerRadius: 2).fill(levelColor(level)).frame(width: 12, height: 12)
             }
-            Text("Viel")
+            Text(tr("Viel", "More"))
             Spacer()
-            Text("Letzte 30 Tage")
+            Text(tr("Letzte 30 Tage", "Last 30 days"))
         }
         .font(.caption).foregroundStyle(.secondary)
         tokenNote
@@ -446,31 +555,33 @@ struct StatisticsView: View {
 
     @ViewBuilder
     private var origin: some View {
-        header("Woher kommt der Verbrauch?", detail: "Schätzung")
+        header(tr("Woher kommt der Verbrauch?", "Where does usage come from?"), detail: tr("Schätzung", "Estimate"))
         if let estimate = store.estimate {
             let today = Calendar.current.startOfDay(for: Date())
             let start = Calendar.current.date(byAdding: .day, value: -6, to: today) ?? today
-            let rows = [("Heute", estimate.share(from: today)), ("7 Tage", estimate.share(from: start))]
+            let rows = [(tr("Heute", "Today"), estimate.share(from: today)), (tr("7 Tage", "7 days"), estimate.share(from: start))]
             if rows.contains(where: { $0.1 != nil }) {
                 ForEach(rows, id: \.0) { originRow($0.0, $0.1) }
                 HStack(spacing: 12) {
                     legend(color, localLabel)
-                    legend(Self.externalColor, "claude.ai und andere Geräte")
+                    legend(Self.externalColor, tr("claude.ai und andere Geräte", "claude.ai and other devices"))
                 }
                 if let since = estimate.since, since > start {
-                    Text("Daten seit \(since.formatted(Date.FormatStyle(locale: german).day().month(.wide)))")
+                    let day = since.formatted(Date.FormatStyle(locale: appLocale).day().month(.wide))
+                    Text(tr("Daten seit \(day)", "Data since \(day)"))
                         .font(.caption).foregroundStyle(.secondary)
                 }
             } else {
-                let progress = "\(min(estimate.segments, UsageEstimate.neededSegments)) von \(UsageEstimate.neededSegments)"
-                Text("Sammelt noch Daten (\(progress) Messabschnitten). Dafür muss dein Limit noch etwas steigen.")
+                let done = min(estimate.segments, UsageEstimate.neededSegments), needed = UsageEstimate.neededSegments
+                Text(tr("Sammelt noch Daten (\(done) von \(needed) Messabschnitten). Dafür muss dein Limit noch etwas steigen.",
+                        "Still collecting data (\(done) of \(needed) samples). Your limit needs to rise a bit more for this."))
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
-    private var localLabel: String { store.otherDevices.isEmpty ? "Claude Code hier" : "Claude Code" }
+    private var localLabel: String { store.otherDevices.isEmpty ? tr("Claude Code hier", "Claude Code here") : "Claude Code" }
 
     private static let externalColor = Color(nsColor: .systemGray)
 
@@ -479,7 +590,7 @@ struct StatisticsView: View {
             Text(title).frame(width: 50, alignment: .leading)
             if let share {
                 let external = share.externalPercent
-                Text("≈ \(100 - external) %").monospacedDigit().frame(width: 48, alignment: .leading)
+                Text("≈ \(percentText(100 - external))").monospacedDigit().frame(width: 48, alignment: .leading)
                 GeometryReader { geometry in
                     let gap: CGFloat = external == 0 || external == 100 ? 0 : 2
                     HStack(spacing: gap) {
@@ -490,17 +601,18 @@ struct StatisticsView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 3))
                 }
                 .frame(height: 8)
-                Text("≈ \(external) %").monospacedDigit().frame(width: 48, alignment: .trailing)
+                Text("≈ \(percentText(external))").monospacedDigit().frame(width: 48, alignment: .trailing)
             } else {
-                Text("noch zu wenig Daten").foregroundStyle(.secondary)
+                Text(tr("noch zu wenig Daten", "not enough data yet")).foregroundStyle(.secondary)
                 Spacer()
             }
         }
         .font(.caption)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(share.map {
-            "\(title), geschätzt \(100 - $0.externalPercent) Prozent \(localLabel), \($0.externalPercent) Prozent claude.ai und andere Geräte"
-        } ?? "\(title), noch zu wenig Daten")
+            tr("\(title), geschätzt \(100 - $0.externalPercent) Prozent \(localLabel), \($0.externalPercent) Prozent claude.ai und andere Geräte",
+               "\(title), estimated \(100 - $0.externalPercent) percent \(localLabel), \($0.externalPercent) percent claude.ai and other devices")
+        } ?? tr("\(title), noch zu wenig Daten", "\(title), not enough data yet"))
     }
 
     private func legend(_ color: Color, _ title: String) -> some View {
@@ -520,10 +632,10 @@ struct StatisticsView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func tile(_ title: String, _ value: Int) -> some View {
+    private func tile(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(title).font(.caption).foregroundStyle(.secondary)
-            Text(compact(value)).font(.title3).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.7)
+            Text(value).font(.title3).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.7)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
@@ -542,105 +654,190 @@ struct SettingsView: View {
     @ObservedObject var store: UsageStore
     @ObservedObject var settings: Settings
     @ObservedObject var notifier: Notifier
+    @ObservedObject var updater: Updater
+    @ObservedObject var state: ViewState
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            section("Symbol") {
-                HStack(spacing: 4) {
-                    ForEach(MenuSymbol.allCases) { symbol in
-                        choice(symbol.title, selected: settings.symbol == symbol) {
-                            settings.symbol = symbol
-                        } label: {
-                            Image(nsImage: symbol.image(percent: 65, tint: nil)).frame(width: 26, height: 22)
-                        }
-                    }
-                }
-            }
-            section("In der Menüleiste zeigen") {
-                segmented("In der Menüleiste zeigen", $settings.menuContent, MenuContent.allCases, \.title)
-                segmented("Welches Limit", $settings.menuSource, MenuSource.allCases, \.title)
-                Toggle("Zeit bis zum Reset anzeigen", isOn: $settings.showCountdown)
-                    .toggleStyle(.checkbox)
-            }
-            section("Mitteilungen") {
-                HStack(spacing: 4) {
-                    Toggle("Warnen bei", isOn: $settings.warnEnabled).toggleStyle(.checkbox)
-                    Spacer()
-                    ForEach(Settings.thresholdChoices, id: \.self) { value in
-                        choice("Warnung bei \(value) %", selected: settings.thresholds.contains(value)) {
-                            settings.thresholds.formSymmetricDifference([value])
-                        } label: {
-                            Text("\(value) %").font(.caption).monospacedDigit().frame(width: 36, height: 20)
-                        }
-                    }
-                    .disabled(!settings.warnEnabled)
-                    .opacity(settings.warnEnabled ? 1 : 0.4)
-                }
-                HStack {
-                    Toggle("Melden, wenn wieder frei", isOn: $settings.announceReset).toggleStyle(.checkbox)
-                    Spacer()
-                    Button("Testen") { notifier.sendTest() }.controlSize(.small)
-                }
-                if let problem = notifier.problem {
-                    Text(problem).font(.caption).foregroundStyle(.red)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Link("Systemeinstellungen öffnen",
-                         destination: URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
-                        .font(.caption)
-                }
-            }
-            section("Farbe") {
-                HStack(spacing: 6) {
-                    ForEach(ColorMode.allCases) { mode in
-                        choice(mode.title, selected: settings.colorMode == mode) {
-                            settings.colorMode = mode
-                        } label: {
-                            swatch(mode).frame(width: 28, height: 24)
-                        }
-                    }
-                    Spacer()
-                    Text(settings.colorMode.title).font(.caption).foregroundStyle(.secondary)
-                        .multilineTextAlignment(.trailing)
-                }
-                Toggle("Prozentzahl nach Verbrauch einfärben", isOn: $settings.tintPercent)
-                    .toggleStyle(.checkbox)
-                Toggle("Symbol in der Menüleiste einfärben", isOn: $settings.tintSymbol)
-                    .toggleStyle(.checkbox)
-            }
-            section("Darstellung") {
-                segmented("Darstellung", $settings.appearance, Appearance.allCases, \.title)
-            }
-            section("Aktualisieren alle … Minuten") {
-                segmented("Intervall", $settings.intervalMinutes, Settings.intervals, \.description, id: \.self)
-            }
-            section("Mehrere Macs") {
-                Toggle("Statistik über iCloud Drive teilen", isOn: $settings.syncEnabled)
-                    .toggleStyle(.checkbox)
-                if let problem = store.syncError {
-                    Text(problem).font(.caption).foregroundStyle(.red)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else if settings.syncEnabled {
-                    Text(syncStatus).font(.caption).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            Toggle("Beim Anmelden am Mac starten", isOn: Binding(
-                get: { store.launchAtLogin }, set: { store.setLaunchAtLogin($0) }
-            ))
-            .toggleStyle(.checkbox)
-            if let message = store.launchAtLoginError {
-                Text(message).font(.caption).foregroundStyle(.red)
+            segmented(tr("Bereich", "Section"), $state.settingsPage, SettingsPage.allCases, \.title)
+            switch state.settingsPage {
+            case .display: display
+            case .notifications: notifications
+            case .general: general
             }
         }
         .font(.callout)
+    }
+
+    // MARK: Anzeige
+
+    @ViewBuilder
+    private var display: some View {
+        section(tr("Symbol", "Icon")) {
+            HStack(spacing: 4) {
+                ForEach(MenuSymbol.allCases) { symbol in
+                    choice(symbol.title, selected: settings.symbol == symbol) {
+                        settings.symbol = symbol
+                    } label: {
+                        Image(nsImage: symbol.image(percent: 65, tint: nil)).frame(width: 26, height: 22)
+                    }
+                }
+            }
+        }
+        section(tr("In der Menüleiste zeigen", "Show in the menu bar")) {
+            segmented(tr("In der Menüleiste zeigen", "Show in the menu bar"), $settings.menuContent, MenuContent.allCases, \.title)
+            segmented(tr("Welches Limit", "Which limit"), $settings.menuSource, MenuSource.allCases, \.title)
+            check(tr("Zeit bis zum Reset anzeigen", "Show time until reset"), $settings.showCountdown)
+        }
+        section(tr("Farbe", "Color")) {
+            HStack(spacing: 6) {
+                ForEach(ColorMode.allCases) { mode in
+                    choice(mode.title, selected: settings.colorMode == mode) {
+                        settings.colorMode = mode
+                    } label: {
+                        swatch(mode).frame(width: 28, height: 24)
+                    }
+                }
+                Spacer()
+                Text(settings.colorMode.title).font(.caption).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.trailing)
+            }
+            check(tr("Prozentzahl nach Verbrauch einfärben", "Color the percentage by usage"), $settings.tintPercent)
+            check(tr("Symbol in der Menüleiste einfärben", "Color the menu bar icon"), $settings.tintSymbol)
+        }
+        section(tr("Darstellung", "Appearance")) {
+            segmented(tr("Darstellung", "Appearance"), $settings.appearance, Appearance.allCases, \.title)
+        }
+        section(tr("Sprache", "Language")) {
+            segmented(tr("Sprache", "Language"), $settings.language, Language.allCases, \.title)
+        }
+    }
+
+    // MARK: Mitteilungen
+
+    private var notifications: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 6) {
+                check(tr("Warnen, wenn ein Limit erreicht", "Warn when a limit reaches"), $settings.warnEnabled)
+                HStack(spacing: 4) {
+                    ForEach(Settings.thresholdChoices, id: \.self) { value in
+                        choice(tr("Warnung bei \(percentText(value))", "Warning at \(percentText(value))"),
+                               selected: settings.thresholds.contains(value)) {
+                            settings.thresholds.formSymmetricDifference([value])
+                        } label: {
+                            Text(percentText(value)).font(.caption).monospacedDigit().frame(width: 40, height: 20)
+                        }
+                    }
+                }
+                .padding(.leading, 20)
+                .disabled(!settings.warnEnabled)
+                .opacity(settings.warnEnabled ? 1 : 0.4)
+            }
+            explained(tr("Warnen, wenn das Tempo zu hoch ist", "Warn when the pace is too high"), $settings.warnForecast,
+                      tr("Meldet sich, sobald ein Limit voraussichtlich vor dem Reset voll ist.",
+                         "Lets you know as soon as a limit is likely to fill up before its reset."))
+            explained(tr("Melden, wenn wieder frei", "Tell me when it’s available again"), $settings.announceReset,
+                      tr("Nur nach einer Warnung beim Erreichen eines Limits.", "Only after a warning about reaching a limit."))
+            explained(tr("Wochenrückblick", "Weekly review"), $settings.weeklyReview,
+                      tr("Sonntags um 18 Uhr: Tokens, Top-Projekt und aktivster Tag.",
+                         "Sundays at 6 PM: tokens, top project and busiest day."))
+            Button(tr("Mitteilung testen", "Test notification")) { notifier.sendTest() }.controlSize(.small)
+            if let problem = notifier.problem {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(problem).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                    Link(tr("Systemeinstellungen öffnen", "Open System Settings"),
+                         destination: URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
+                }
+                .font(.caption)
+            }
+        }
         .onAppear { notifier.refreshStatus() }
+    }
+
+    // MARK: Allgemein
+
+    private var general: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            section(tr("Aktualisieren alle … Minuten", "Update every … minutes")) {
+                segmented(tr("Intervall", "Interval"), $settings.intervalMinutes, Settings.intervals, \.description)
+            }
+            section(tr("Fenster öffnen mit", "Open the window with")) {
+                segmented(tr("Tastenkürzel", "Keyboard shortcut"), $settings.shortcut, Shortcut.allCases, \.title)
+                if state.shortcutFailed {
+                    note(tr("macOS hat dieses Tastenkürzel abgelehnt.", "macOS rejected this shortcut."), isError: true)
+                } else if settings.shortcut == .optionCommandC {
+                    note(tr("Im Finder kopiert ⌥⌘C sonst den Dateipfad. Das geht nicht, solange dieses Kürzel aktiv ist.",
+                            "In Finder, ⌥⌘C normally copies the file path. That won’t work while this shortcut is active."))
+                }
+            }
+            section(tr("Mehrere Macs", "Multiple Macs")) {
+                check(tr("Statistik über iCloud Drive teilen", "Share statistics via iCloud Drive"), $settings.syncEnabled)
+                if let problem = store.syncError {
+                    note(problem, isError: true)
+                } else if settings.syncEnabled {
+                    note(syncStatus)
+                }
+            }
+            section(tr("Statistik exportieren", "Export statistics")) {
+                Button(tr("Als CSV sichern …", "Save as CSV …")) { state.exportCSV() }
+                    .controlSize(.small)
+                    .disabled(store.longTerm == nil)
+                note(tr("Eine Zeile pro Tag, Projekt und Modell, für Numbers oder Excel.",
+                        "One row per day, project and model, for Numbers or Excel."))
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                check(tr("Beim Anmelden am Mac starten", "Start when I log in to my Mac"), Binding(
+                    get: { store.launchAtLogin }, set: { store.setLaunchAtLogin($0) }))
+                if let message = store.launchAtLoginError { note(message, isError: true) }
+                check(tr("Einmal am Tag nach Updates suchen", "Check for updates once a day"), $settings.checkUpdates)
+                HStack {
+                    note(updateStatus)
+                    Spacer()
+                    if updater.available != nil {
+                        Link(tr("Laden", "Download"), destination: UpdateCheck.page).font(.caption)
+                    } else {
+                        Button(tr("Jetzt suchen", "Check now")) { updater.check() }
+                            .controlSize(.small)
+                            .disabled(updater.status == .checking)
+                    }
+                }
+            }
+        }
+        .onAppear { store.refreshStatistics() }
+    }
+
+    private var updateStatus: String {
+        let version = "Version \(UpdateCheck.currentVersion)"
+        if let new = updater.available { return tr("\(version), neu: \(new)", "\(version), new: \(new)") }
+        switch updater.status {
+        case .unknown: return version
+        case .checking: return tr("\(version), suche …", "\(version), checking …")
+        case .upToDate: return tr("\(version) ist aktuell", "\(version) is up to date")
+        case .failed: return tr("\(version), GitHub nicht erreichbar", "\(version), could not reach GitHub")
+        }
+    }
+
+    private func check(_ title: String, _ value: Binding<Bool>) -> some View {
+        Toggle(title, isOn: value).toggleStyle(.checkbox)
+    }
+
+    private func explained(_ title: String, _ value: Binding<Bool>, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            check(title, value)
+            note(text).padding(.leading, 20)
+        }
+    }
+
+    private func note(_ text: String, isError: Bool = false) -> some View {
+        Text(text).font(.caption).foregroundStyle(isError ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var syncStatus: String {
         guard !store.otherDevices.isEmpty else {
-            return "Noch kein anderer Mac gefunden. Schalte die Option auch dort ein."
+            return tr("Noch kein anderer Mac gefunden. Schalte die Option auch dort ein.", "No other Mac found yet. Turn this option on there, too.")
         }
-        return store.otherDevices.map { "\($0.name): Stand \(relativeTime($0.updated))" }.joined(separator: "\n")
+        return store.otherDevices.map { tr("\($0.name): Stand \(relativeTime($0.updated))", "\($0.name): updated \(relativeTime($0.updated))") }.joined(separator: "\n")
     }
 
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
@@ -653,15 +850,8 @@ struct SettingsView: View {
     private func segmented<Value: Hashable>(
         _ label: String, _ selection: Binding<Value>, _ values: [Value], _ title: KeyPath<Value, String>
     ) -> some View {
-        segmented(label, selection, values, title, id: \.self)
-    }
-
-    private func segmented<Value: Hashable>(
-        _ label: String, _ selection: Binding<Value>, _ values: [Value],
-        _ title: KeyPath<Value, String>, id: KeyPath<Value, Value>
-    ) -> some View {
         Picker(label, selection: selection) {
-            ForEach(values, id: id) { Text($0[keyPath: title]).tag($0) }
+            ForEach(values, id: \.self) { Text($0[keyPath: title]).tag($0) }
         }
         .pickerStyle(.segmented)
         .labelsHidden()

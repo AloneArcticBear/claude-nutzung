@@ -1,13 +1,15 @@
 //claude
 import Foundation
 
-/// Gewicht einer Antwort nach API-Preisen (Dollar pro Mio. Tokens, Stand Dezember 2026).
+/// Wert einer Antwort nach API-Preisen (Dollar pro Mio. Tokens, Stand Dezember 2026).
+/// Dient als Gegenwert in der Statistik und als Gewicht für die Schätzung.
 /// Annahme: Das Limit belastet Modelle und Tokenarten ungefähr im Verhältnis dieser Preise.
 enum UsageWeight {
     /// Eingabepreis und Faktor für Cache-Lesezugriffe. Der erste passende Eintrag gilt.
     private static let models: [(prefix: String, input: Double, cacheRead: Double)] = [
         ("claude-fable-5-2", 8, 0.025), ("claude-fable-5-1", 10, 0.025), ("claude-fable", 10, 0.1),
-        ("claude-opus-5-5", 4, 0.05), ("claude-opus-5-6", 4, 0.05), ("claude-opus", 5, 0.1),
+        ("claude-mythos-5-2", 8, 0.025), ("claude-mythos-5-1", 10, 0.025), ("claude-mythos", 10, 0.1),
+        ("claude-opus-4-1", 15, 0.1), ("claude-opus-4-2025", 15, 0.1), ("claude-opus-5-5", 4, 0.05), ("claude-opus-5-6", 4, 0.05), ("claude-opus", 5, 0.1),
         ("claude-sonnet-5-5", 2, 0.05), ("claude-sonnet-5-6", 2, 0.05), ("claude-sonnet-5", 2, 0.1),
         ("claude-sonnet", 3, 0.1), ("claude-haiku-5-5", 0.1, 0.1), ("claude-haiku", 1, 0.1),
     ]

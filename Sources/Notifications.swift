@@ -8,6 +8,9 @@ struct NotificationPlanner: Codable, Equatable {
         var reset: Date?
         var percent: Double
         var warnedLevel: Int
+        /// Wie oft hintereinander die Prognose "vor dem Reset voll" ergab.
+        var forecastHits: Int?
+        var forecastWarned: Bool?
     }
 
     struct Message: Equatable {
@@ -18,29 +21,61 @@ struct NotificationPlanner: Codable, Equatable {
 
     private(set) var marks: [String: Mark] = [:]
 
-    mutating func messages(for snapshot: UsageSnapshot, thresholds: Set<Int>, announceReset: Bool) -> [Message] {
+    /// Darunter ist die Hochrechnung noch zu wacklig für eine Warnung.
+    private static let forecastMinimum = 25.0
+
+    /// "fullAt" enthält je Limit den Zeitpunkt, zu dem es laut Prognose vor dem Reset voll wäre.
+    mutating func messages(for snapshot: UsageSnapshot, thresholds: Set<Int>, announceReset: Bool,
+                           fullAt: [String: Date] = [:]) -> [Message] {
         var result: [Message] = []
         for window in snapshot.windows where window.id != "extra_usage" {
             let old = marks[window.id]
-            var mark = Mark(reset: window.resetsAt, percent: window.percent, warnedLevel: old?.warnedLevel ?? 0)
+            var mark = Mark(reset: window.resetsAt, percent: window.percent, warnedLevel: old?.warnedLevel ?? 0,
+                            forecastHits: old?.forecastHits, forecastWarned: old?.forecastWarned)
             if let old, Self.wasReset(old, window) {
                 // Nur melden, wenn vorher auch gewarnt wurde, sonst käme alle fünf Stunden eine Mitteilung.
                 if announceReset, old.warnedLevel > 0 {
-                    result.append(Message(id: "\(window.id)-frei", title: "Claude ist wieder frei",
-                                          body: "\(window.title): jetzt bei \(Int(window.percent.rounded())) %."))
+                    result.append(Message(id: "\(window.id)-frei", title: tr("Claude ist wieder frei", "Claude is available again"),
+                                          body: tr("\(window.title): jetzt bei \(percentText(window.percent)).",
+                                                   "\(window.title): now at \(percentText(window.percent)).")))
                 }
                 mark.warnedLevel = 0
+                mark.forecastHits = nil
+                mark.forecastWarned = nil
+            }
+            // Erst wenn zwei Abfragen nacheinander dasselbe ergeben, gilt die Prognose als stabil.
+            var forecast: String?
+            if let full = fullAt[window.id], window.percent >= Self.forecastMinimum, window.percent < 100 {
+                mark.forecastHits = (mark.forecastHits ?? 0) + 1
+                if mark.forecastHits ?? 0 >= 2, mark.forecastWarned != true {
+                    let time = relativeTime(full, now: snapshot.fetchedAt)
+                    forecast = tr("Bei diesem Tempo \(time) voll.", "At this pace, full \(time).")
+                    mark.forecastWarned = true
+                }
+            } else {
+                mark.forecastHits = nil
             }
             if let level = thresholds.filter({ Double($0) <= window.percent }).max(), level > mark.warnedLevel {
-                let reset = window.resetsAt.map { " Reset \(relativeTime($0, now: snapshot.fetchedAt))." } ?? ""
+                let reset = window.resetsAt.map { tr(" Reset \(relativeTime($0, now: snapshot.fetchedAt)).",
+                                                          " Resets \(relativeTime($0, now: snapshot.fetchedAt)).") } ?? ""
                 result.append(Message(id: "\(window.id)-\(level)",
-                                      title: "Claude-Limit bei \(Int(window.percent.rounded())) %",
-                                      body: "\(window.title).\(reset)"))
+                                      title: Self.title(window.percent),
+                                      body: "\(window.title).\(forecast.map { " \($0)" } ?? "")\(reset)"))
                 mark.warnedLevel = level
+            } else if let forecast {
+                let reset = window.resetsAt.map { tr(" Der Reset kommt erst \(relativeTime($0, now: snapshot.fetchedAt)).",
+                                                     " The reset only comes \(relativeTime($0, now: snapshot.fetchedAt)).") } ?? ""
+                result.append(Message(id: "\(window.id)-prognose",
+                                      title: tr("Claude-Limit reicht nicht bis zum Reset", "Claude limit won’t last until the reset"),
+                                      body: "\(window.title), \(percentText(window.percent)). \(forecast)\(reset)"))
             }
             marks[window.id] = mark
         }
         return result
+    }
+
+    static func title(_ percent: Double) -> String {
+        tr("Claude-Limit bei \(percentText(percent))", "Claude limit at \(percentText(percent))")
     }
 
     private static func wasReset(_ old: Mark, _ window: UsageWindow) -> Bool {
@@ -86,33 +121,45 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
 
     nonisolated static func describe(_ status: UNNotificationSettings) -> String? {
         switch status.authorizationStatus {
-        case .notDetermined: return "macOS wartet noch auf deine Erlaubnis für Mitteilungen."
-        case .denied: return "Mitteilungen sind in den Systemeinstellungen nicht erlaubt."
-        default: return status.alertStyle == .none ? "Banner sind in den Systemeinstellungen ausgeschaltet." : nil
+        case .notDetermined: return tr("macOS wartet noch auf deine Erlaubnis für Mitteilungen.",
+                                      "macOS is still waiting for you to allow notifications.")
+        case .denied: return tr("Mitteilungen sind in den Systemeinstellungen nicht erlaubt.",
+                               "Notifications are not allowed in System Settings.")
+        default:
+            return status.alertStyle == .none ? tr("Banner sind in den Systemeinstellungen ausgeschaltet.",
+                                                   "Banners are turned off in System Settings.") : nil
         }
     }
 
-    func handle(_ snapshot: UsageSnapshot) {
+    func handle(_ snapshot: UsageSnapshot, history: [HistoryPoint]) {
+        var fullAt: [String: Date] = [:]
+        for window in snapshot.windows where settings.warnForecast {
+            if case .fullAt(let date)? = Forecast.make(for: window, history: history, now: snapshot.fetchedAt) {
+                fullAt[window.id] = date
+            }
+        }
         let messages = planner.messages(for: snapshot,
                                         thresholds: settings.warnEnabled ? settings.thresholds : [],
-                                        announceReset: settings.announceReset)
+                                        announceReset: settings.announceReset, fullAt: fullAt)
         UserDefaults.standard.set(try? JSONEncoder().encode(planner), forKey: Self.key)
         messages.forEach(send)
     }
 
     func sendTest() {
         refreshStatus()
-        send(.init(id: "test", title: "Claude-Limit bei 75 %", body: "So sieht eine Warnung aus."))
+        send(.init(id: "test", title: NotificationPlanner.title(75),
+                   body: tr("So sieht eine Warnung aus.", "This is what a warning looks like.")))
     }
 
-    private func send(_ message: NotificationPlanner.Message) {
+    func send(_ message: NotificationPlanner.Message) {
         let content = UNMutableNotificationContent()
         content.title = message.title
         content.body = message.body
         content.sound = .default
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: message.id, content: content, trigger: nil)) { error in
             guard let error else { return }
-            Task { @MainActor in self.problem = "Mitteilung nicht möglich: \(error.localizedDescription)" }
+            Task { @MainActor in self.problem = tr("Mitteilung nicht möglich: \(error.localizedDescription)",
+                                                   "Notification failed: \(error.localizedDescription)") }
         }
     }
 

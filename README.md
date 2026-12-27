@@ -1,53 +1,70 @@
 <!-- claude -->
 # Claude Nutzung
 
-Kleine macOS-App für die Menüleiste, die deine Claude-Nutzung anzeigt. Ohne Session-Key: Die App fragt das installierte Claude Code und liest selbst weder Key noch Token.
+**English** · [Deutsch](README.de.md)
 
-## Funktionen
+A small macOS menu bar app that shows your Claude usage (“Nutzung” is German for usage). No session key needed: the app asks your installed Claude Code and never reads a key or token itself.
 
-- Sitzungs- und Wochenlimit mit Reset-Zeit und Prognose, ob es bis dahin reicht
-- Menüleiste: 9 Symbole, Prozentzahl mit Farbverlauf, Countdown bis zum Reset; wahlweise Sitzung, Woche oder der höhere Wert
-- Mitteilungen bei einstellbaren Schwellen und wenn das Limit wieder frei ist
-- Statistik: Verlauf, Tokens pro Tag, nach Modell und Projekt, Aktivität nach Wochentag und Uhrzeit
-- Schätzung, welcher Anteil von claude.ai und anderen Geräten kommt
-- Auf Wunsch Abgleich der Statistik mit deinen anderen Macs über iCloud Drive
+![Limits, projects, history, times of day and monthly comparison](docs/screenshots-en.png)
 
-## Voraussetzungen
+*Screenshots use made-up sample data.*
 
-- macOS 14 oder neuer
-- [Claude Code](https://code.claude.com/docs/en/setup), angemeldet mit einem Claude-Abo
+## Features
 
-## Installieren
+- Session and weekly limits with reset time and a forecast of whether they will last
+- Menu bar: 9 icons, a percentage that changes color, countdown to the reset; shows the session, the week or whichever is higher
+- Notifications at thresholds you choose, when your pace is too high, and when a limit is available again
+- Weekly review on Sunday evening
+- Statistics: history, tokens by day, model and project, activity by weekday and hour
+- Long-term statistics with a monthly comparison, even after Claude Code has deleted its logs
+- API value: roughly what the same usage would have cost through the API
+- Estimate of how much usage comes from claude.ai and other devices
+- CSV export for Numbers or Excel
+- Optional syncing of statistics with your other Macs via iCloud Drive
+- A keyboard shortcut that opens the window from anywhere (⌥⌘C, can be changed)
+- Tells you when a new version is out
+- English and German
 
-1. `Claude-Nutzung.zip` unter [Releases](https://github.com/AloneArcticBear/claude-nutzung/releases/latest) laden und entpacken.
-2. „Claude Nutzung“ in den Ordner „Programme“ ziehen und öffnen.
-3. Die App ist nicht mit einem Apple-Entwicklerkonto signiert, deshalb blockiert macOS den ersten Start. Unter **Systemeinstellungen → Datenschutz & Sicherheit** auf **Dennoch öffnen** klicken. Wer das nicht möchte, baut die App selbst.
+## Requirements
 
-## Selbst bauen
+- macOS 14 or later
+- [Claude Code](https://code.claude.com/docs/en/setup), signed in with a Claude subscription
 
-Nötig sind nur die Xcode Command Line Tools (`xcode-select --install`), nicht Xcode selbst.
+## Install
+
+1. Download `Claude-Nutzung.zip` from [Releases](https://github.com/AloneArcticBear/claude-nutzung/releases/latest) and unzip it.
+2. Drag “Claude Nutzung” into your Applications folder and open it.
+3. The app is not signed with an Apple developer account, so macOS blocks the first launch. Go to **System Settings → Privacy & Security** and click **Open Anyway**. If you would rather not do that, build the app yourself.
+
+## Build it yourself
+
+You only need the Xcode Command Line Tools (`xcode-select --install`), not Xcode itself.
 
 ```bash
-./build.sh           # baut nach build/
-./build.sh install   # baut, installiert nach /Applications und startet die App
-./build.sh release   # baut für Apple Silicon und Intel und packt ein ZIP
-./test.sh            # Logiktests
+./build.sh           # builds into build/
+./build.sh install   # builds, installs to /Applications and starts the app
+./build.sh release   # builds for Apple Silicon and Intel and creates a ZIP
+./test.sh            # logic tests
 ```
 
-## Datenschutz
+## Privacy
 
-Ohne den iCloud-Abgleich bleiben alle Statistiken auf dem Mac. Aus den Claude-Code-Protokollen in `~/.claude/projects` wertet die App nur Tokenzahlen, Modell, Zeitpunkt und Projektordner aus, keine Gesprächsinhalte. Der Verlauf liegt in `~/Library/Application Support/ClaudeNutzung`.
+Unless you turn on iCloud syncing, all statistics stay on your Mac. From the Claude Code logs in `~/.claude/projects`, the app only evaluates token counts, model, time and project folder, never the content of conversations. History and daily totals are stored in `~/Library/Application Support/ClaudeNutzung`.
 
-Der Abgleich ist standardmäßig aus. Eingeschaltet legt jeder Mac eine Datei im Ordner „Claude Nutzung“ in deinem iCloud Drive ab. Darin stehen Computername, Zeitpunkte, Modelle, Projektnamen, Tokenzahlen und Antwort-IDs, aber keine Gesprächsinhalte. Beim Ausschalten wird die Datei dieses Macs wieder gelöscht.
+Syncing is off by default. When turned on, each Mac writes one file to the “Claude Nutzung” folder in your iCloud Drive. It contains the computer name, timestamps, models, project names, token counts, API value, daily totals and response IDs, but no conversation content. Turning syncing off deletes that Mac’s file again.
 
-## Grenzen
+Once a day, the app asks GitHub for the latest version. No usage data is sent; you can turn this off under “Options → General”.
 
-- Die verwendete Schnittstelle von Claude Code (`get_usage`) ist als experimentell gekennzeichnet und kann sich ändern.
-- Tokenzahlen gibt es nur für Claude Code, nicht für Chats auf claude.ai.
-- Die Herkunftsschätzung beruht auf API-Preisen als Gewichtung und ist nur ein Näherungswert.
+## Limitations
 
-Dies ist kein offizielles Produkt von Anthropic.
+- The Claude Code interface used here (`get_usage`) is marked as experimental and may change.
+- Token counts are only available for Claude Code, not for chats on claude.ai.
+- The API value is based on API list prices from December 2026 and leaves out extras such as web search.
+- The estimate of where usage comes from uses these prices as weights and is only an approximation.
+- While ⌥⌘C is active, it no longer copies the file path in Finder. You can change or turn off the shortcut in the options.
 
-## Lizenz
+This is not an official Anthropic product.
+
+## License
 
 [MIT](LICENSE)

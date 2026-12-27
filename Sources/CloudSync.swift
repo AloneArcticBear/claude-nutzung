@@ -25,11 +25,14 @@ enum CloudSync {
         let version: Int
         let device: Device
         let records: [Record]
+        /// Tagessummen für die Langzeit-Statistik. Fehlt bei Dateien aus Version 1.2.
+        var days: [DayRecord]?
+        var completeSince: String?
     }
 
     enum SyncError: LocalizedError {
         case noCloudDrive
-        var errorDescription: String? { "iCloud Drive ist auf diesem Mac nicht eingeschaltet." }
+        var errorDescription: String? { tr("iCloud Drive ist auf diesem Mac nicht eingeschaltet.", "iCloud Drive is not turned on on this Mac.") }
     }
 
     private static let version = 1
@@ -46,7 +49,7 @@ enum CloudSync {
     }()
 
     static var ownName: String {
-        ProcessInfo.processInfo.environment["CLAUDE_USAGE_DEVICE"] ?? Host.current().localizedName ?? "Dieser Mac"
+        ProcessInfo.processInfo.environment["CLAUDE_USAGE_DEVICE"] ?? Host.current().localizedName ?? tr("Dieser Mac", "This Mac")
     }
 
     static func folder() throws -> URL {
@@ -58,12 +61,13 @@ enum CloudSync {
     }
 
     /// Schreibt die eigene Statistik und liefert sie zusammen mit den anderen Macs zurück. Blockiert.
-    static func exchange(_ own: [TokenStatistics.Entry], now: Date = Date()) throws -> (entries: [TokenStatistics.Entry], others: [Device]) {
+    static func exchange(_ own: [TokenStatistics.Entry], archive: Archive,
+                         now: Date = Date()) throws -> (entries: [TokenStatistics.Entry], others: [File]) {
         let folder = try folder()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try write(own, to: folder, now: now)
+        try write(own, archive, to: folder, now: now)
         let others = read(from: folder)
-        return (merge(own, others, now: now), others.map(\.device))
+        return (merge(own, others, now: now), others)
     }
 
     /// Entfernt nur die Datei dieses Macs, die anderen bleiben unberührt.
@@ -80,20 +84,21 @@ enum CloudSync {
             for record in file.records
             where now.timeIntervalSince(record.date) < maxAge && known.insert(record.id).inserted {
                 result.append(.init(id: record.id, date: record.date, model: record.model, project: record.project,
-                                    device: file.device.name, tokens: record.tokens, cost: record.cost))
+                                    device: file.device.name, deviceID: file.device.id, tokens: record.tokens, cost: record.cost))
             }
         }
         return result
     }
 
-    private static func write(_ entries: [TokenStatistics.Entry], to folder: URL, now: Date) throws {
+    private static func write(_ entries: [TokenStatistics.Entry], _ archive: Archive, to folder: URL, now: Date) throws {
         let records = entries.filter { now.timeIntervalSince($0.date) < maxAge }.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
             .map { Record(id: $0.id, date: $0.date, model: $0.model, project: $0.project, tokens: $0.tokens, cost: $0.cost) }
         let url = folder.appendingPathComponent("\(ownID).json")
         // Unverändertes höchstens einmal pro Stunde neu hochladen.
-        if let old = decode(url), old.records == records, old.device.name == ownName,
+        if let old = decode(url), old.records == records, old.days == archive.days, old.device.name == ownName,
            now.timeIntervalSince(old.device.updated) < 3600 { return }
-        let file = File(version: version, device: Device(id: ownID, name: ownName, updated: now), records: records)
+        let file = File(version: version, device: Device(id: ownID, name: ownName, updated: now), records: records,
+                        days: archive.days, completeSince: archive.completeSince)
         try JSONEncoder().encode(file).write(to: url, options: .atomic)
     }
 
@@ -116,7 +121,8 @@ enum CloudSync {
                 device.name = "\(file.device.name) (\(number))"
                 number += 1
             }
-            return File(version: file.version, device: device, records: file.records)
+            return File(version: file.version, device: device, records: file.records,
+                        days: file.days, completeSince: file.completeSince)
         }
     }
 
@@ -130,6 +136,7 @@ enum CloudSync {
 /// Alles, was der Statistik-Reiter braucht.
 struct StatisticsResult {
     let statistics: TokenStatistics
+    let longTerm: LongTerm
     let estimate: UsageEstimate
     let others: [CloudSync.Device]
     let syncError: String?
@@ -138,15 +145,17 @@ struct StatisticsResult {
 
     /// Blockiert, daher nur im Hintergrund aufrufen.
     static func load(history: [HistoryPoint], sync: Bool) -> StatisticsResult {
-        let own = TokenStatistics.scan()
+        // Beim ersten Mal alles übernehmen, was an Protokollen noch da ist.
+        let own = TokenStatistics.scan(allFiles: !DayArchive.exists)
+        let archive = DayArchive.update(with: own.entries)
         var entries = own.entries
-        var others: [CloudSync.Device] = []
+        var others: [CloudSync.File] = []
         var problem: String?
         let defaults = UserDefaults.standard
         do {
             if sync {
                 defaults.set(true, forKey: sharedKey)
-                (entries, others) = try CloudSync.exchange(own.entries, now: own.scannedAt)
+                (entries, others) = try CloudSync.exchange(own.entries, archive: archive, now: own.scannedAt)
             } else if defaults.bool(forKey: sharedKey) {
                 // iCloud nur anfassen, wenn der Abgleich vorher an war.
                 try CloudSync.removeOwn()
@@ -156,7 +165,8 @@ struct StatisticsResult {
             problem = error.localizedDescription
         }
         return StatisticsResult(statistics: TokenStatistics(entries: entries, scannedAt: own.scannedAt),
+                                longTerm: LongTerm(own: archive, others: others, entries: entries, now: own.scannedAt),
                                 estimate: UsageEstimate(history: history, entries: entries),
-                                others: others, syncError: problem)
+                                others: others.map(\.device), syncError: problem)
     }
 }

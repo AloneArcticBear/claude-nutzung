@@ -1,0 +1,70 @@
+<!-- claude -->
+# Claude Nutzung
+
+[English](README.md) · **Deutsch**
+
+Kleine macOS-App für die Menüleiste, die deine Claude-Nutzung anzeigt. Ohne Session-Key: Die App fragt das installierte Claude Code und liest selbst weder Key noch Token.
+
+![Limits, Projekte, Verlauf, Uhrzeiten und Monatsvergleich](docs/screenshots-de.png)
+
+*Screenshots mit erfundenen Beispieldaten.*
+
+## Funktionen
+
+- Sitzungs- und Wochenlimit mit Reset-Zeit und Prognose, ob es bis dahin reicht
+- Menüleiste: 9 Symbole, Prozentzahl mit Farbverlauf, Countdown bis zum Reset; wahlweise Sitzung, Woche oder der höhere Wert
+- Mitteilungen bei einstellbaren Schwellen, bei zu hohem Tempo und wenn das Limit wieder frei ist
+- Wochenrückblick am Sonntagabend
+- Statistik: Verlauf, Tokens nach Tag, Modell und Projekt, Aktivität nach Wochentag und Uhrzeit
+- Langzeit-Statistik mit Monatsvergleich, auch wenn Claude Code seine Protokolle längst gelöscht hat
+- Gegenwert: was dieselbe Nutzung über die API etwa gekostet hätte
+- Schätzung, welcher Anteil von claude.ai und anderen Geräten kommt
+- CSV-Export für Numbers oder Excel
+- Auf Wunsch Abgleich der Statistik mit deinen anderen Macs über iCloud Drive
+- Tastenkürzel, das das Fenster von überall öffnet (⌥⌘C, änderbar)
+- Hinweis auf neue Versionen
+- Deutsch und Englisch
+
+## Voraussetzungen
+
+- macOS 14 oder neuer
+- [Claude Code](https://code.claude.com/docs/en/setup), angemeldet mit einem Claude-Abo
+
+## Installieren
+
+1. `Claude-Nutzung.zip` unter [Releases](https://github.com/AloneArcticBear/claude-nutzung/releases/latest) laden und entpacken.
+2. „Claude Nutzung“ in den Ordner „Programme“ ziehen und öffnen.
+3. Die App ist nicht mit einem Apple-Entwicklerkonto signiert, deshalb blockiert macOS den ersten Start. Unter **Systemeinstellungen → Datenschutz & Sicherheit** auf **Dennoch öffnen** klicken. Wer das nicht möchte, baut die App selbst.
+
+## Selbst bauen
+
+Nötig sind nur die Xcode Command Line Tools (`xcode-select --install`), nicht Xcode selbst.
+
+```bash
+./build.sh           # baut nach build/
+./build.sh install   # baut, installiert nach /Applications und startet die App
+./build.sh release   # baut für Apple Silicon und Intel und packt ein ZIP
+./test.sh            # Logiktests
+```
+
+## Datenschutz
+
+Ohne den iCloud-Abgleich bleiben alle Statistiken auf dem Mac. Aus den Claude-Code-Protokollen in `~/.claude/projects` wertet die App nur Tokenzahlen, Modell, Zeitpunkt und Projektordner aus, keine Gesprächsinhalte. Verlauf und Tagessummen liegen in `~/Library/Application Support/ClaudeNutzung`.
+
+Der Abgleich ist standardmäßig aus. Eingeschaltet legt jeder Mac eine Datei im Ordner „Claude Nutzung“ in deinem iCloud Drive ab. Darin stehen Computername, Zeitpunkte, Modelle, Projektnamen, Tokenzahlen, Gegenwert, Tagessummen und Antwort-IDs, aber keine Gesprächsinhalte. Beim Ausschalten wird die Datei dieses Macs wieder gelöscht.
+
+Einmal am Tag fragt die App bei GitHub nach der neuesten Version. Dabei werden keine Nutzungsdaten übertragen; abschalten lässt sich das unter „Optionen → Allgemein“.
+
+## Grenzen
+
+- Die verwendete Schnittstelle von Claude Code (`get_usage`) ist als experimentell gekennzeichnet und kann sich ändern.
+- Tokenzahlen gibt es nur für Claude Code, nicht für Chats auf claude.ai.
+- Der Gegenwert beruht auf den API-Listenpreisen vom Dezember 2026, ohne Zusatzkosten wie die Websuche.
+- Die Herkunftsschätzung nutzt diese Preise als Gewichtung und ist nur ein Näherungswert.
+- Solange ⌥⌘C aktiv ist, kopiert dieses Kürzel im Finder nicht mehr den Dateipfad. In den Optionen lässt es sich ändern oder ausschalten.
+
+Dies ist kein offizielles Produkt von Anthropic.
+
+## Lizenz
+
+[MIT](LICENSE)

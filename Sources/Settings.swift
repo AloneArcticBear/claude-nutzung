@@ -9,15 +9,15 @@ enum MenuSymbol: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .gauge: return "Tacho"
-        case .ring: return "Ring (zeigt den Verbrauch)"
-        case .bar: return "Balken (zeigt den Verbrauch)"
-        case .sparkles: return "Funken"
-        case .bolt: return "Blitz"
-        case .flame: return "Flamme"
-        case .brain: return "Gehirn"
-        case .hourglass: return "Sanduhr"
-        case .chart: return "Diagramm"
+        case .gauge: return tr("Tacho", "Gauge")
+        case .ring: return tr("Ring (zeigt den Verbrauch)", "Ring (shows usage)")
+        case .bar: return tr("Balken (zeigt den Verbrauch)", "Bar (shows usage)")
+        case .sparkles: return tr("Funken", "Sparkles")
+        case .bolt: return tr("Blitz", "Bolt")
+        case .flame: return tr("Flamme", "Flame")
+        case .brain: return tr("Gehirn", "Brain")
+        case .hourglass: return tr("Sanduhr", "Hourglass")
+        case .chart: return tr("Diagramm", "Chart")
         }
     }
 
@@ -39,14 +39,14 @@ enum MenuSymbol: String, CaseIterable, Identifiable {
         let color = tint ?? .black
         let image: NSImage
         if let systemName {
-            let base = NSImage(systemSymbolName: systemName, accessibilityDescription: "Claude-Nutzung") ?? NSImage()
+            let base = NSImage(systemSymbolName: systemName, accessibilityDescription: tr("Claude-Nutzung", "Claude usage")) ?? NSImage()
             var config = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
             if let tint { config = config.applying(.init(paletteColors: [tint])) }
             image = base.withSymbolConfiguration(config) ?? base
         } else {
             let fraction = min(max(percent / 100, 0), 1)
             image = self == .ring ? Self.ring(fraction, color) : Self.bar(fraction, color)
-            image.accessibilityDescription = "Claude-Nutzung"
+            image.accessibilityDescription = tr("Claude-Nutzung", "Claude usage")
         }
         image.isTemplate = tint == nil
         return image
@@ -89,12 +89,12 @@ enum ColorMode: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .traffic: return "Verlauf nach Verbrauch"
+        case .traffic: return tr("Verlauf nach Verbrauch", "Gradient by usage")
         case .claude: return "Orange"
-        case .blue: return "Blau"
-        case .violet: return "Violett"
-        case .green: return "Grün"
-        case .mono: return "Schwarz-Weiß"
+        case .blue: return tr("Blau", "Blue")
+        case .violet: return tr("Violett", "Purple")
+        case .green: return tr("Grün", "Green")
+        case .mono: return tr("Schwarz-Weiß", "Black and white")
         }
     }
 
@@ -150,7 +150,13 @@ enum Appearance: String, CaseIterable, Identifiable {
     case system, light, dark
 
     var id: String { rawValue }
-    var title: String { ["system": "System", "light": "Hell", "dark": "Dunkel"][rawValue]! }
+    var title: String {
+        switch self {
+        case .system: return "System"
+        case .light: return tr("Hell", "Light")
+        case .dark: return tr("Dunkel", "Dark")
+        }
+    }
     var nsAppearance: NSAppearance? {
         switch self {
         case .system: return nil
@@ -164,19 +170,45 @@ enum MenuContent: String, CaseIterable, Identifiable {
     case both, symbol, percent
 
     var id: String { rawValue }
-    var title: String { ["both": "Beides", "symbol": "Symbol", "percent": "Prozent"][rawValue]! }
+    var title: String {
+        switch self {
+        case .both: return tr("Beides", "Both")
+        case .symbol: return tr("Symbol", "Icon")
+        case .percent: return tr("Prozent", "Percent")
+        }
+    }
 }
 
 enum MenuSource: String, CaseIterable, Identifiable {
     case session, week, higher
 
     var id: String { rawValue }
-    var title: String { ["session": "Sitzung", "week": "Woche", "higher": "Höherer Wert"][rawValue]! }
+    var title: String {
+        switch self {
+        case .session: return tr("Sitzung", "Session")
+        case .week: return tr("Woche", "Week")
+        case .higher: return tr("Höherer Wert", "Higher value")
+        }
+    }
+}
+
+/// Tastenkürzel, das das Fenster von überall öffnet.
+enum Shortcut: String, CaseIterable, Identifiable {
+    case off, optionCommandC, controlOptionCommandC
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .off: return tr("Aus", "Off")
+        case .optionCommandC: return "⌥⌘C"
+        case .controlOptionCommandC: return "⌃⌥⌘C"
+        }
+    }
 }
 
 @MainActor
 final class Settings: ObservableObject {
-    static let intervals = [2, 5, 10, 15, 30]
+    static let intervals = [1, 2, 5, 10, 15, 30]
     static let thresholdChoices = [50, 75, 80, 90, 95]
 
     @Published var symbol: MenuSymbol { didSet { save("symbol", symbol.rawValue) } }
@@ -187,6 +219,16 @@ final class Settings: ObservableObject {
     @Published var showCountdown: Bool { didSet { save("showCountdown", showCountdown) } }
     @Published var warnEnabled: Bool { didSet { save("warnEnabled", warnEnabled) } }
     @Published var thresholds: Set<Int> { didSet { save("thresholds", thresholds.sorted()) } }
+    @Published var warnForecast: Bool { didSet { save("warnForecast", warnForecast) } }
+    @Published var weeklyReview: Bool { didSet { save("weeklyReview", weeklyReview) } }
+    @Published var checkUpdates: Bool { didSet { save("checkUpdates", checkUpdates) } }
+    @Published var shortcut: Shortcut { didSet { save("shortcut", shortcut.rawValue) } }
+    @Published var language: Language {
+        didSet {
+            Language.current = language
+            save("language", language.rawValue)
+        }
+    }
     @Published var announceReset: Bool { didSet { save("announceReset", announceReset) } }
     @Published var syncEnabled: Bool { didSet { save("syncEnabled", syncEnabled) } }
     @Published var tintSymbol: Bool { didSet { save("tintSymbol", tintSymbol) } }
@@ -210,14 +252,26 @@ final class Settings: ObservableObject {
         warnEnabled = flag("warnEnabled", true)
         thresholds = Set(defaults.array(forKey: "thresholds") as? [Int] ?? [75, 90])
         announceReset = flag("announceReset", true)
+        warnForecast = flag("warnForecast", true)
+        weeklyReview = flag("weeklyReview", true)
+        checkUpdates = flag("checkUpdates", true)
+        shortcut = value("shortcut", .optionCommandC)
+        // Bis Version 1.2 gab es nur Deutsch. Wer die App schon nutzt, behält das.
+        // Sofort speichern, denn beim nächsten Start gäbe es das Merkmal auch bei neuen Installationen.
+        if defaults.object(forKey: "language") == nil {
+            let isUpdate = defaults.object(forKey: "notificationMarks") != nil
+            defaults.set((isUpdate ? Language.german : .system).rawValue, forKey: "language")
+        }
+        language = value("language", .system)
         syncEnabled = flag("syncEnabled", false)
         tintSymbol = flag("tintSymbol", false)
         tintPercent = flag("tintPercent", true)
         let minutes = defaults.integer(forKey: "intervalMinutes")
         intervalMinutes = Self.intervals.contains(minutes) ? minutes : 5
+        Language.current = language
     }
 
-    var wantsNotifications: Bool { warnEnabled || announceReset }
+    var wantsNotifications: Bool { warnEnabled || warnForecast || announceReset || weeklyReview }
 
     private func save(_ key: String, _ value: Any) { UserDefaults.standard.set(value, forKey: key) }
 }

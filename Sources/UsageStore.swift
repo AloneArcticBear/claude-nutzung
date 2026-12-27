@@ -13,6 +13,7 @@ final class UsageStore: ObservableObject {
 
     @Published private(set) var history: [HistoryPoint] = []
     @Published private(set) var statistics: TokenStatistics?
+    @Published private(set) var longTerm: LongTerm?
     @Published private(set) var estimate: UsageEstimate?
     @Published private(set) var otherDevices: [CloudSync.Device] = []
     @Published private(set) var syncError: String?
@@ -101,6 +102,12 @@ final class UsageStore: ObservableObject {
         }
     }
 
+    /// Auch ohne geöffnetes Fenster regelmäßig auswerten, sonst fehlten später Tage in der Langzeit-Statistik.
+    func refreshStatisticsIfOld() {
+        if let statistics, Date().timeIntervalSince(statistics.scannedAt) < 6 * 3600 { return }
+        refreshStatistics()
+    }
+
     func loadForPreview() {
         history = History.load()
         apply(StatisticsResult.load(history: history, sync: settings.syncEnabled))
@@ -108,6 +115,7 @@ final class UsageStore: ObservableObject {
 
     private func apply(_ result: StatisticsResult) {
         statistics = result.statistics
+        longTerm = result.longTerm
         estimate = result.estimate
         otherDevices = result.others
         syncError = result.syncError
@@ -146,9 +154,9 @@ final class UsageStore: ObservableObject {
     }
 
     var menuTitle: String {
-        guard !needsAttention else { return "Anmelden" }
+        guard !needsAttention else { return tr("Anmelden", "Sign in") }
         var parts: [String] = []
-        if settings.menuContent != .symbol { parts.append(menuWindow.map { "\(Int($0.percent.rounded())) %" } ?? "–") }
+        if settings.menuContent != .symbol { parts.append(menuWindow.map { percentText($0.percent) } ?? "–") }
         if settings.showCountdown, let time = menuWindow?.resetsAt.flatMap({ countdown(to: $0) }) { parts.append(time) }
         return parts.joined(separator: " · ")
     }

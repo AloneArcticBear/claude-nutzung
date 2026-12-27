@@ -4,9 +4,19 @@ import Foundation
 /// Ein Limit-Fenster, z. B. "5 Stunden" oder "Woche".
 struct UsageWindow: Identifiable, Equatable {
     let id: String
-    let title: String
+    /// Nur bei Limits, die für ein einzelnes Modell gelten.
+    var model: String?
     let percent: Double
     let resetsAt: Date?
+
+    var title: String {
+        switch id {
+        case "five_hour": return tr("Aktuelle Sitzung (5 Std.)", "Current session (5 h)")
+        case "seven_day": return tr("Woche, alle Modelle", "Week, all models")
+        case "extra_usage": return tr("Zusätzliche Nutzung", "Extra usage")
+        default: return tr("Woche, \(model ?? "Modell")", "Week, \(model ?? "model")")
+        }
+    }
 }
 
 struct UsageSnapshot: Equatable {
@@ -26,11 +36,11 @@ enum UsageError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .cliMissing: return "Claude Code wurde nicht gefunden."
-        case .notLoggedIn: return "Nicht angemeldet oder Anmeldung abgelaufen."
-        case .limitsUnavailable: return "Claude liefert gerade keine Nutzungsdaten."
-        case .timeout: return "Claude Code hat nicht rechtzeitig geantwortet."
-        case .badResponse(let detail): return "Unerwartete Antwort: \(detail)"
+        case .cliMissing: return tr("Claude Code wurde nicht gefunden.", "Claude Code was not found.")
+        case .notLoggedIn: return tr("Nicht angemeldet oder Anmeldung abgelaufen.", "Not signed in, or the sign-in has expired.")
+        case .limitsUnavailable: return tr("Claude liefert gerade keine Nutzungsdaten.", "Claude isn’t providing usage data right now.")
+        case .timeout: return tr("Claude Code hat nicht rechtzeitig geantwortet.", "Claude Code did not respond in time.")
+        case .badResponse(let detail): return tr("Unerwartete Antwort: \(detail)", "Unexpected response: \(detail)")
         }
     }
 }
@@ -135,7 +145,8 @@ enum UsageClient {
             }
         }
         lock.lock(); defer { lock.unlock() }
-        throw timedOut ? UsageError.timeout : UsageError.badResponse("Claude Code wurde ohne Antwort beendet.")
+        throw timedOut ? UsageError.timeout : UsageError.badResponse(
+            tr("Claude Code wurde ohne Antwort beendet.", "Claude Code quit without responding."))
     }
 
     private static func controlResponse(in row: Data) throws -> [String: Any]? {
@@ -145,7 +156,7 @@ enum UsageClient {
               outer["request_id"] as? String == requestID
         else { return nil }
         guard outer["subtype"] as? String == "success", let inner = outer["response"] as? [String: Any] else {
-            throw UsageError.badResponse(outer["error"] as? String ?? "unbekannter Fehler")
+            throw UsageError.badResponse(outer["error"] as? String ?? tr("unbekannter Fehler", "unknown error"))
         }
         return inner
     }
@@ -156,24 +167,23 @@ enum UsageClient {
             throw plan == nil ? UsageError.notLoggedIn : UsageError.limitsUnavailable
         }
         var windows: [UsageWindow] = []
-        func add(_ id: String, _ title: String, _ raw: Any?) {
+        func add(_ id: String, _ raw: Any?, model: String? = nil) {
             guard let raw = raw as? [String: Any], let percent = raw["utilization"] as? Double else { return }
-            windows.append(UsageWindow(id: id, title: title, percent: percent,
+            windows.append(UsageWindow(id: id, model: model, percent: percent,
                                        resetsAt: parseDate(raw["resets_at"] as? String)))
         }
-        add("five_hour", "Aktuelle Sitzung (5 Std.)", limits["five_hour"])
-        add("seven_day", "Woche, alle Modelle", limits["seven_day"])
+        add("five_hour", limits["five_hour"])
+        add("seven_day", limits["seven_day"])
         let scoped = limits["model_scoped"] as? [[String: Any]] ?? []
         for (index, model) in scoped.enumerated() {
-            let name = model["display_name"] as? String ?? "Modell"
-            add("model_\(index)", "Woche, \(name)", model)
+            add("model_\(index)", model, model: model["display_name"] as? String)
         }
         for (key, name) in [("seven_day_opus", "Opus"), ("seven_day_sonnet", "Sonnet")]
         where !scoped.contains(where: { ($0["display_name"] as? String)?.contains(name) == true }) {
-            add(key, "Woche, \(name)", limits[key])
+            add(key, limits[key], model: name)
         }
         if let extra = limits["extra_usage"] as? [String: Any], extra["is_enabled"] as? Bool == true {
-            add("extra_usage", "Zusätzliche Nutzung", extra)
+            add("extra_usage", extra)
         }
         guard !windows.isEmpty else { throw UsageError.limitsUnavailable }
         return UsageSnapshot(plan: plan, windows: windows, fetchedAt: now)

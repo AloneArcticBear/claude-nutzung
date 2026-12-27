@@ -2,6 +2,7 @@
 import AppKit
 import Combine
 import SwiftUI
+import UniformTypeIdentifiers
 
 @main
 enum Main {
@@ -11,6 +12,7 @@ enum Main {
         let args = CommandLine.arguments
         if args.contains("--dump") { exit(dump()) }
         if args.contains("--stats") { exit(stats()) }
+        if args.contains("--update") { exit(update()) }
         if let index = args.firstIndex(of: "--autostart") {
             exit(autostart(args.count > index + 1 ? args[index + 1] : "status"))
         }
@@ -53,9 +55,31 @@ enum Main {
         statistics.models(30).forEach { print("\($0.name): \($0.tokens)") }
         statistics.projects(30).forEach { print("Projekt \($0.name): \($0.tokens)") }
         statistics.devices(30).forEach { print("Mac \($0.name): \($0.tokens)") }
+        result.longTerm.months().forEach { print("Monat \($0.name): \($0.tokens), \(dollars($0.cost))") }
+        print("Vergleich: \(result.longTerm.comparison() ?? "-"), \(result.longTerm.coverageNote() ?? "vollständig")")
+        print("Gegenwert 30 Tage: \(dollars(statistics.cost(30)))")
+        let sunday = Calendar.current.nextDate(after: Date(), matching: DateComponents(hour: 18, weekday: 1), matchingPolicy: .nextTime)!
+        print("Rückblick: \(WeeklyReview.message(entries: statistics.entries, scheduled: sunday, now: Date())?.body ?? "-")")
         let estimate = result.estimate
         let share = estimate.share(from: Date().addingTimeInterval(-30 * 86_400))
         print("Schätzung: Abschnitte \(estimate.segments), außerhalb \(share.map { "\($0.externalPercent) % (\($0.external))" } ?? "zu wenig Daten")")
+        return 0
+    }
+
+    /// Diagnose: fragt GitHub nach der neuesten Version.
+    private static func update() -> Int32 {
+        let done = DispatchSemaphore(value: 0)
+        var text = ""
+        Task.detached {
+            do {
+                let version = try await UpdateCheck.latestVersion()
+                let isNewer = UpdateCheck.isNewer(version, than: UpdateCheck.currentVersion)
+                text = "Installiert: \(UpdateCheck.currentVersion), neueste: \(version)\(isNewer ? " (neuer)" : "")"
+            } catch { text = "Fehler: \(error.localizedDescription)" }
+            done.signal()
+        }
+        done.wait()
+        print(text)
         return 0
     }
 
@@ -83,11 +107,11 @@ enum Main {
         }
         store.loadForPreview()
         let state = ViewState(tab: tab)
-        let range = UserDefaults.standard.integer(forKey: "previewRange")
-        if range > 0 { state.range = range }
+        if let range = UserDefaults.standard.string(forKey: "previewRange").flatMap(Int.init) { state.range = range }
         if let page = UserDefaults.standard.string(forKey: "previewPage").flatMap(StatisticsPage.init) { state.page = page }
+        if let page = UserDefaults.standard.string(forKey: "previewPage").flatMap(SettingsPage.init) { state.settingsPage = page }
         let view = NSHostingView(rootView: UsageView(
-            store: store, settings: settings, notifier: Notifier(settings: settings), state: state)
+            store: store, settings: settings, notifier: Notifier(settings: settings), updater: Updater(settings: settings), state: state)
             .background(Color(nsColor: .windowBackgroundColor)))
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: view.fittingSize),
                               styleMask: .borderless, backing: .buffered, defer: false)
@@ -107,9 +131,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let settings = Settings()
     private lazy var store = UsageStore(settings: settings)
     private lazy var notifier = Notifier(settings: settings)
+    private lazy var updater = Updater(settings: settings)
+    private let viewState = ViewState()
     private let popover = NSPopover()
     private var minuteTimer: Timer?
-    private var notificationObserver: AnyCancellable?
+    private var observers: Set<AnyCancellable> = []
     private var statusItem: NSStatusItem?
     private var observer: AnyCancellable?
     private var shownState = ""
@@ -122,7 +148,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = item
 
         let controller = NSHostingController(rootView: UsageView(
-            store: store, settings: settings, notifier: notifier, state: ViewState()))
+            store: store, settings: settings, notifier: notifier, updater: updater, state: viewState))
         controller.sizingOptions = .preferredContentSize
         popover.contentViewController = controller
         // Nicht .transient: Sonst schließt sich das Fenster, sobald eine andere App
@@ -135,14 +161,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         updateAppearance()
 
-        store.onSnapshot = { [weak self] in self?.notifier.handle($0) }
-        notificationObserver = settings.$warnEnabled.combineLatest(settings.$announceReset)
-            .map { $0 || $1 }.removeDuplicates().receive(on: RunLoop.main)
+        store.onSnapshot = { [weak self] in
+            guard let self else { return }
+            notifier.handle($0, history: store.history)
+        }
+        settings.$warnEnabled.combineLatest(settings.$announceReset, settings.$warnForecast, settings.$weeklyReview)
+            .map { $0 || $1 || $2 || $3 }.removeDuplicates().receive(on: RunLoop.main)
             .sink { [weak self] _ in MainActor.assumeIsolated { self?.notifier.activate() } }
+            .store(in: &observers)
 
-        // Hält die Restzeit in der Menüleiste aktuell.
+        HotKey.shared.action = { [weak self] in self?.togglePopover() }
+        settings.$shortcut.removeDuplicates().sink { [weak self] shortcut in
+            MainActor.assumeIsolated { self?.viewState.shortcutFailed = !HotKey.shared.register(shortcut) }
+        }.store(in: &observers)
+        viewState.exportCSV = { [weak self] in self?.exportCSV() }
+
+        // Hält die Restzeit in der Menüleiste aktuell und erledigt, was nur ab und zu fällig ist.
         let timer = Timer(timeInterval: 15, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.updateAppearance() }
+            MainActor.assumeIsolated { self?.tick() }
         }
         timer.tolerance = 5
         RunLoop.main.add(timer, forMode: .common)
@@ -150,12 +186,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.start()
     }
 
+    private func tick() {
+        updateAppearance()
+        store.refreshStatisticsIfOld()
+        updater.checkIfDue()
+        sendWeeklyReviewIfDue()
+    }
+
+    private func sendWeeklyReviewIfDue() {
+        let defaults = UserDefaults.standard, key = "lastWeeklyReview", now = Date()
+        guard settings.weeklyReview, let scheduled = WeeklyReview.due(now: now, last: defaults.object(forKey: key) as? Date)
+        else { return }
+        // Erst mit frischen Zahlen verschicken, spätestens beim nächsten Durchlauf liegen sie vor.
+        store.refreshStatistics()
+        guard let statistics = store.statistics, statistics.scannedAt >= scheduled,
+              now.timeIntervalSince(statistics.scannedAt) < 300 else { return }
+        defaults.set(scheduled, forKey: key)
+        WeeklyReview.message(entries: statistics.entries, scheduled: scheduled, now: now).map(notifier.send)
+    }
+
+    private func exportCSV() {
+        guard let longTerm = store.longTerm else { return }
+        closePopover()
+        NSApp.activate(ignoringOtherApps: true)
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.commaSeparatedText]
+        panel.nameFieldStringValue = tr("Claude-Nutzung", "Claude usage") + " \(DayArchive.name(of: Date())).csv"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try Data(longTerm.csv().utf8).write(to: url, options: .atomic)
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        } catch {
+            NSAlert(error: error).runModal()
+        }
+    }
+
     private func updateAppearance() {
         guard let button = statusItem?.button else { return }
         let percent = store.menuWindow?.percent ?? 0
         let text = store.menuTitle
         // Nur bei echten Änderungen neu zeichnen.
-        let state = "\(text)|\(percent)|\(settings.symbol)|\(settings.colorMode)|\(settings.tintSymbol)|\(settings.tintPercent)|\(settings.menuContent)|\(settings.appearance)"
+        let state = "\(text)|\(percent)|\(settings.symbol)|\(settings.colorMode)|\(settings.tintSymbol)|\(settings.tintPercent)|\(settings.menuContent)|\(settings.appearance)|\(Language.isGerman)"
         guard state != shownState else { return }
         shownState = state
         popover.appearance = settings.appearance.nsAppearance
@@ -171,7 +242,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         button.attributedTitle = NSAttributedString(string: title, attributes: attributes)
         button.imagePosition = !showsSymbol ? .noImage : showsText ? .imageLeading : .imageOnly
-        button.toolTip = store.menuWindow.map { "\($0.title): \(Int($0.percent.rounded())) %" } ?? "Claude-Nutzung"
+        button.toolTip = store.menuWindow.map { "\($0.title): \(percentText($0.percent))" } ?? tr("Claude-Nutzung", "Claude usage")
     }
 
     @objc private func togglePopover() {
@@ -179,6 +250,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if popover.isShown {
             closePopover()
         } else {
+            // Beim Öffnen immer mit der Übersicht beginnen.
+            viewState.tab = .limits
             store.refreshIfStale()
             NSApp.activate(ignoringOtherApps: true)
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
