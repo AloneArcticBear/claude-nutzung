@@ -122,6 +122,7 @@ enum Main {
         if let page = UserDefaults.standard.string(forKey: "previewPage").flatMap(StatisticsPage.init) { state.page = page }
         if let page = UserDefaults.standard.string(forKey: "previewPage").flatMap(SettingsPage.init) { state.settingsPage = page }
         state.showsIdeas = UserDefaults.standard.bool(forKey: "previewIdeas")
+        state.editedIdea = UserDefaults.standard.object(forKey: "previewEdit") == nil ? nil : UserDefaults.standard.integer(forKey: "previewEdit")
         let view = NSHostingView(rootView: UsageView(
             store: store, settings: settings, notifier: Notifier(settings: settings), updater: Updater(settings: settings), state: state)
             .background(Color(nsColor: .windowBackgroundColor)))
@@ -159,6 +160,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.action = #selector(togglePopover)
         statusItem = item
 
+        NSApp.mainMenu = Self.editMenu()
         let controller = NSHostingController(rootView: UsageView(
             store: store, settings: settings, notifier: notifier, updater: updater, state: viewState))
         controller.sizingOptions = .preferredContentSize
@@ -215,6 +217,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
               now.timeIntervalSince(statistics.scannedAt) < 300 else { return }
         defaults.set(scheduled, forKey: key)
         WeeklyReview.message(entries: statistics.entries, scheduled: scheduled, now: now).map(notifier.send)
+    }
+
+    /// Unsichtbar, aber nötig: Ohne dieses Menü gehen ⌘C, ⌘V und Co. in Textfeldern nicht.
+    private static func editMenu() -> NSMenu {
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let item = NSMenuItem(), main = NSMenu()
+        item.submenu = edit
+        main.addItem(item)
+        return main
     }
 
     private func exportCSV() {

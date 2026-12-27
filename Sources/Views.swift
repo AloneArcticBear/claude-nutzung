@@ -51,6 +51,8 @@ final class ViewState: ObservableObject {
     @Published var shortcutFailed = false
     @Published var showsIdeas = false
     @Published var copiedIdea: Int?
+    @Published var editedIdea: Int?
+    @Published var confirmsIdeaReset = false
     @Published var hoveredCell: [Int]?
     @Published var selectedDay: Date?
     @Published var selectedTime: Date?
@@ -125,44 +127,149 @@ struct UsageView: View {
             Button {
                 state.showsIdeas.toggle()
                 state.copiedIdea = nil
+                state.confirmsIdeaReset = false
             } label: {
                 HStack(spacing: 5) {
                     Text(tr("Restlimit nutzen", "Use up what’s left")).fontWeight(.medium)
                     Image(systemName: state.showsIdeas ? "chevron.up" : "chevron.down").font(.caption)
                     Spacer()
+                    if !state.showsIdeas, case .now? = advice {
+                        Text(tr("Lohnt sich jetzt", "Worth it now")).font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 .font(.callout)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             if state.showsIdeas {
+                if let advice {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Label(advice.title(now: Date()), systemImage: "lightbulb").fontWeight(.medium)
+                        Text(advice.reason).foregroundStyle(.secondary)
+                    }
+                    .font(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
                 if let text = leftover {
                     Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
-                ForEach(Leftover.ideas) { idea in
+                if let id = state.editedIdea, let idea = settings.ideas.first(where: { $0.id == id }) {
+                    editor(idea)
+                } else {
+                    ideaList
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var ideaList: some View {
+        // Viele eigene Aufträge sollen das Fenster nicht über den Bildschirm hinaus verlängern.
+        if settings.ideas.count > 8 {
+            ScrollView { ideaRows.padding(.trailing, 12) }.frame(height: 210)
+        } else {
+            ideaRows
+        }
+        if state.confirmsIdeaReset {
+            Text(tr("Deine eigenen Aufträge durch die mitgelieferten ersetzen?", "Replace your own tasks with the built-in ones?"))
+                .font(.caption).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button(tr("Ersetzen", "Replace")) {
+                    settings.resetIdeas()
+                    state.confirmsIdeaReset = false
+                }
+                Button(tr("Abbrechen", "Cancel")) { state.confirmsIdeaReset = false }
+            }
+            .controlSize(.small)
+        } else {
+            HStack {
+                Button(tr("Auftrag hinzufügen", "Add a task")) { state.editedIdea = settings.addIdea() }
+                if settings.hasOwnIdeas {
+                    Button(tr("Zurücksetzen", "Reset")) { state.confirmsIdeaReset = true }
+                }
+            }
+            .controlSize(.small)
+        }
+        Text(tr("Ein Klick kopiert den Auftrag. Füge ihn dann in Claude Code in deinem Projekt ein.",
+                "Click to copy a task, then paste it into Claude Code in your project."))
+            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var ideaRows: some View {
+        VStack(spacing: 6) {
+            ForEach(settings.ideas) { idea in
+                HStack(spacing: 10) {
                     Button {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(idea.prompt, forType: .string)
                         state.copiedIdea = idea.id
                     } label: {
                         HStack {
-                            Text(idea.title)
+                            Text(idea.title.isEmpty ? tr("Ohne Titel", "Untitled") : idea.title).lineLimit(1)
                             Spacer()
                             if state.copiedIdea == idea.id { Text(tr("Kopiert", "Copied")).foregroundStyle(.secondary) }
                             Image(systemName: state.copiedIdea == idea.id ? "checkmark" : "doc.on.doc").foregroundStyle(.secondary)
                         }
-                        .font(.callout)
-                        .padding(.vertical, 2)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .disabled(idea.prompt.isEmpty)
                     .help(idea.prompt)
+                    Button {
+                        state.copiedIdea = nil
+                        state.confirmsIdeaReset = false
+                        state.editedIdea = idea.id
+                    } label: {
+                        Image(systemName: "pencil").foregroundStyle(.secondary).contentShape(Rectangle())
+                    }
+                    .help(tr("Bearbeiten", "Edit"))
+                    .accessibilityLabel(tr("Bearbeiten", "Edit") + ": " + idea.title)
                 }
-                Text(tr("Ein Klick kopiert den Auftrag. Füge ihn dann in Claude Code in deinem Projekt ein.",
-                        "Click to copy a task, then paste it into Claude Code in your project."))
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .buttonStyle(.plain)
+                .font(.callout)
+                .padding(.vertical, 2)
             }
         }
+    }
+
+    /// Speichert bei jedem Tastendruck, denn ein Klick daneben schließt das Fenster.
+    private func editor(_ idea: Leftover.Idea) -> some View {
+        func text(_ key: WritableKeyPath<Leftover.Idea, String>) -> Binding<String> {
+            Binding {
+                settings.ideas.first { $0.id == idea.id }?[keyPath: key] ?? ""
+            } set: { value in
+                guard let index = settings.ideas.firstIndex(where: { $0.id == idea.id }) else { return }
+                settings.ideas[index][keyPath: key] = value
+            }
+        }
+        return VStack(alignment: .leading, spacing: 8) {
+            TextField(tr("Titel", "Title"), text: text(\.title)).textFieldStyle(.roundedBorder)
+            TextEditor(text: text(\.prompt))
+                .font(.callout)
+                .scrollContentBackground(.hidden)
+                .padding(4)
+                .frame(height: 130)
+                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary))
+                .accessibilityLabel(tr("Auftrag für Claude Code", "Task for Claude Code"))
+            HStack {
+                Button(tr("Löschen", "Delete"), role: .destructive) {
+                    state.editedIdea = nil
+                    settings.ideas.removeAll { $0.id == idea.id }
+                }
+                Spacer()
+                Button(tr("Fertig", "Done")) {
+                    state.editedIdea = nil
+                    if settings.ideas.contains(where: \.isEmpty) { settings.ideas.removeAll(where: \.isEmpty) }
+                }
+            }
+            .controlSize(.small)
+            Text(tr("Änderungen werden sofort gespeichert.", "Changes are saved right away."))
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private var advice: Leftover.Advice? {
+        store.snapshot.flatMap { Leftover.advice(for: $0, history: store.history, now: Date()) }
     }
 
     private var leftover: String? {

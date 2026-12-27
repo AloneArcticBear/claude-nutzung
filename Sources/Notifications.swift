@@ -100,7 +100,8 @@ struct NotificationPlanner: Codable, Equatable {
         let timeLeft = reset.timeIntervalSince(snapshot.fetchedAt), unused = 100 - window.percent
         // Ist die Woche fast verbraucht, nützt der Rest der Sitzung nichts mehr.
         let weekUsed = snapshot.windows.first { $0.id == "seven_day" }?.percent ?? 0
-        guard timeLeft > 0, timeLeft <= rule.lead, unused >= rule.minimum, isWeek || weekUsed < 90 else { return nil }
+        guard timeLeft > 0, timeLeft <= rule.lead, unused >= rule.minimum,
+              isWeek ? Leftover.isWorthwhile(week: window, now: snapshot.fetchedAt) : weekUsed < 90 else { return nil }
         let summary = Leftover.summary(resetsAt: reset, fullSessions: isWeek ? reminders.fullSessions : nil, now: snapshot.fetchedAt)
         return Message(id: "\(window.id)-rest", title: tr("Noch \(percentText(unused)) übrig", "\(percentText(unused)) still unused"),
                        body: "\(window.title). \(summary) " + tr("Ideen dafür stehen unter „Limits“.", "Find ideas for it under “Limits”."))

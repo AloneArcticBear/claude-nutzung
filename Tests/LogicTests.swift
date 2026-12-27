@@ -32,7 +32,7 @@ enum LogicTests {
         english()
         leftover()
         languages()
-        MainActor.assumeIsolated { languageChoice() }
+        MainActor.assumeIsolated { languageChoice(); ownIdeas() }
         exit(failures == 0 ? 0 : 1)
     }
 
@@ -236,6 +236,27 @@ enum LogicTests {
         check(dollars(1234) == "1.234 $" && dollars(1.5) == "1,50 $", "Deutsch: Dollar")
     }
 
+    @MainActor
+    static func ownIdeas() {
+        UserDefaults.standard.removeObject(forKey: "ideas")
+        let settings = Settings()
+        check(settings.ideas.count == 6 && !settings.hasOwnIdeas, "Aufträge: anfangs die mitgelieferten")
+        settings.ideas[0].title = "Eigener"
+        let id = settings.addIdea()
+        settings.ideas[settings.ideas.count - 1].prompt = "Mach was"
+        settings.ideas.removeAll { $0.id == 1 }
+        let again = Settings()
+        check(again.ideas == settings.ideas && again.ideas.count == 6 && again.ideas[0].title == "Eigener" && again.ideas.last?.id == id && again.ideas.last?.prompt == "Mach was", "Aufträge: Änderungen überstehen einen Neustart")
+        check(Set(again.ideas.map(\.id)).count == 6 && again.addIdea() == id + 1, "Aufträge: Nummern bleiben eindeutig")
+        again.ideas = []
+        check(Settings().ideas.isEmpty, "Aufträge: alle löschbar")
+        again.resetIdeas()
+        check(Settings().ideas == Leftover.ideas && !Settings().hasOwnIdeas, "Aufträge: Zurücksetzen")
+        settings.ideas = Leftover.ideas
+        check(!settings.hasOwnIdeas, "Aufträge: ohne Änderung folgen sie der Sprache")
+        settings.resetIdeas()
+    }
+
     static func leftover() {
         func week(_ percent: Double, hours: Double) -> UsageWindow {
             UsageWindow(id: "seven_day", percent: percent, resetsAt: after(hours * 60))
@@ -264,6 +285,21 @@ enum LogicTests {
         check(Leftover.fullSessions(weekPercent: 30, history: history) == 5, "Restlimit reicht für fünf volle Sitzungen")
         check(Leftover.fullSessions(weekPercent: 30, history: Array(history.prefix(2))) == 5, "... gleiches Ergebnis ohne den Reset dazwischen")
         check(Leftover.fullSessions(weekPercent: 30, history: [point(0, 0), point(20, 3)]) == nil, "... mit wenig Verlauf keine Angabe")
+        func advice(_ percent: Double, hours: Double, session: Double = 0, _ history: [HistoryPoint] = history) -> Leftover.Advice? {
+            Leftover.advice(for: UsageSnapshot(plan: "pro", windows: [week(percent, hours: hours), Self.session(session, resetIn: 60)], fetchedAt: now),
+                            history: history, now: now)
+        }
+        check(advice(5, hours: 150) == .tooEarly && advice(20, hours: 84) != .tooEarly, "Empfehlung: am ersten Tag noch keine")
+        check(advice(50, hours: 84) == .notNeeded && advice(46, hours: 84) == .notNeeded && advice(100, hours: 20) == .notNeeded, "Empfehlung: nicht nötig, wenn die Woche fast voll wird")
+        // 30 % in der halben Woche lassen 40 % übrig. Bei 14 % je Sitzung und drei am Tag dauert das einen Tag.
+        if case .later(let start, let unused)? = advice(30, hours: 84) {
+            let lead = after(84 * 60).timeIntervalSince(start) / 3600
+            check(abs(unused - 40) < 0.01 && lead > 0 && lead < 48 && Calendar.current.component(.hour, from: start) == 9, "Empfehlung: späterer Beginn, passend zum Rest")
+        } else { check(false, "Empfehlung: späterer Beginn") }
+        if case .now(let unused)? = advice(30, hours: 8) { check(unused > 65, "Empfehlung: jetzt, kurz vor dem Reset") } else { check(false, "Empfehlung: jetzt") }
+        if case .afterSession(let date, _)? = advice(30, hours: 8, session: 95) { check(date == after(60), "Empfehlung: volle Sitzung erst abwarten") } else { check(false, "Empfehlung: volle Sitzung") }
+        if case .later? = advice(30, hours: 84, []) { check(true, "Empfehlung: auch ohne Verlauf") } else { check(false, "Empfehlung: ohne Verlauf") }
+        check(send([week(3, hours: 700)], weekly) == [] && send([week(72, hours: 40)], weekly) == [], "Restlimit: still, wenn die Empfehlung abrät")
         check(Set(Leftover.ideas.map(\.prompt)).count == 6, "Sechs verschiedene Aufträge")
     }
 

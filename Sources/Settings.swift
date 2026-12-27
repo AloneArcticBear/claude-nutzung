@@ -221,6 +221,13 @@ final class Settings: ObservableObject {
     @Published var thresholds: Set<Int> { didSet { save("thresholds", thresholds.sorted()) } }
     @Published var warnForecast: Bool { didSet { save("warnForecast", warnForecast) } }
     @Published var weeklyReview: Bool { didSet { save("weeklyReview", weeklyReview) } }
+    /// Eigene Aufträge. Leer, solange die mitgelieferten unverändert sind, denn nur die folgen der Sprache.
+    @Published private var ownIdeas: [Leftover.Idea]? {
+        didSet {
+            if let ownIdeas, let data = try? JSONEncoder().encode(ownIdeas) { save("ideas", data) }
+            else { UserDefaults.standard.removeObject(forKey: "ideas") }
+        }
+    }
     @Published var remindWeek: Bool { didSet { save("remindWeek", remindWeek) } }
     @Published var remindSession: Bool { didSet { save("remindSession", remindSession) } }
     @Published var checkUpdates: Bool { didSet { save("checkUpdates", checkUpdates) } }
@@ -264,6 +271,7 @@ final class Settings: ObservableObject {
         weeklyReview = added("weeklyReview", after: ["warnEnabled", "announceReset"])
         remindWeek = added("remindWeek", after: ["warnEnabled", "announceReset", "warnForecast", "weeklyReview"])
         remindSession = flag("remindSession", false)
+        ownIdeas = defaults.data(forKey: "ideas").flatMap { try? JSONDecoder().decode([Leftover.Idea].self, from: $0) }
         checkUpdates = flag("checkUpdates", true)
         shortcut = value("shortcut", .optionCommandC)
         // Bis Version 1.2 gab es nur Deutsch. Wer die App schon nutzt, behält das.
@@ -279,6 +287,21 @@ final class Settings: ObservableObject {
         let minutes = defaults.integer(forKey: "intervalMinutes")
         intervalMinutes = Self.intervals.contains(minutes) ? minutes : 5
         Language.current = language
+    }
+
+    var ideas: [Leftover.Idea] {
+        get { ownIdeas ?? Leftover.ideas }
+        set { ownIdeas = newValue == Leftover.ideas ? nil : newValue }
+    }
+    var hasOwnIdeas: Bool { ownIdeas != nil }
+
+    func resetIdeas() { ownIdeas = nil }
+
+    /// Legt einen leeren Auftrag an und liefert seine Nummer.
+    func addIdea() -> Int {
+        let id = (ideas.map(\.id).max() ?? -1) + 1
+        ideas.append(.init(id: id, title: "", prompt: ""))
+        return id
     }
 
     var wantsNotifications: Bool {

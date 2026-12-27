@@ -23,7 +23,7 @@ A small macOS menu bar app that shows your Claude usage (“Nutzung” is German
 - Optional syncing of statistics with your other Macs via iCloud Drive
 - A keyboard shortcut that opens the window from anywhere (⌥⌘C, can be changed)
 - Tells you when a new version is out
-- Reminds you before unused weekly limit expires and offers ready-made tasks for Claude Code
+- Reminds you before unused weekly limit expires, recommends when it is worth using up, and offers tasks for Claude Code that you can edit
 - 10 languages: English, German, Spanish, French, Italian, Portuguese (Brazil), Dutch, Polish, Turkish and Japanese
 
 ## Requirements

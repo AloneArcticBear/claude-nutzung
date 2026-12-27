@@ -7,8 +7,13 @@ enum Leftover {
     static let week = (lead: 48 * 3600.0, minimum: 20.0)
     static let session = (lead: 3600.0, minimum: 30.0)
 
-    /// Wie viele volle Sitzungen in den Rest des Wochenlimits passen, gemessen am eigenen Verlauf.
+    /// Wie viele volle Sitzungen in den Rest des Wochenlimits passen.
     static func fullSessions(weekPercent: Double, history: [HistoryPoint]) -> Int? {
+        weekPerSession(history).map { Int(((100 - weekPercent) / $0).rounded()) }
+    }
+
+    /// Wie viel Prozent der Woche eine volle Sitzung kostet, gemessen am eigenen Verlauf.
+    static func weekPerSession(_ history: [HistoryPoint]) -> Double? {
         var session = 0.0, week = 0.0
         for (old, new) in zip(history, history.dropFirst()) {
             guard let before = old.week, let after = new.week, new.session >= old.session, after >= before else { continue }
@@ -17,7 +22,69 @@ enum Leftover {
         }
         // Mit weniger Verlauf wäre das Verhältnis zu ungenau, denn Claude liefert nur ganze Prozent.
         guard session >= 50, week >= 5 else { return nil }
-        return Int(((100 - weekPercent) / (week / session * 100)).rounded())
+        return week / session * 100
+    }
+
+    /// Wann es sich lohnt, übriges Wochenlimit bewusst aufzubrauchen.
+    enum Advice: Equatable {
+        case tooEarly
+        /// Die Woche wird auch so fast voll.
+        case notNeeded
+        /// "unused" bliebe beim bisherigen Tempo bis zum Reset übrig.
+        case later(Date, unused: Double)
+        case now(unused: Double)
+        /// Die laufende Sitzung ist fast voll, danach geht es los.
+        case afterSession(Date, unused: Double)
+
+        func title(now: Date) -> String {
+            switch self {
+            case .tooEarly: return tr("Noch zu früh für eine Empfehlung", "Too early for a recommendation")
+            case .notNeeded: return tr("Lohnt sich gerade nicht", "Not worth it right now")
+            case .later(let date, _): return tr("Lohnt sich ab: \(relativeTime(date, now: now))", "Best time to start: \(relativeTime(date, now: now))")
+            case .now: return tr("Lohnt sich jetzt", "Worth it now")
+            case .afterSession(let date, _): return tr("Nächste Gelegenheit: \(relativeTime(date, now: now))", "Next chance: \(relativeTime(date, now: now))")
+            }
+        }
+
+        var reason: String {
+            switch self {
+            case .tooEarly: return tr("Dafür muss die Woche mindestens einen Tag laufen.", "The week needs to run for at least one day first.")
+            case .notNeeded: return tr("Bei deinem Tempo wird die Woche bis zum Reset auch so fast voll.", "At your pace, the week will be nearly full by the reset anyway.")
+            case .later(_, let unused), .now(let unused), .afterSession(_, let unused):
+                return tr("Bei deinem Tempo verfallen sonst etwa \(percentText(unused)) der Woche.", "At your pace, about \(percentText(unused)) of the week would expire unused.")
+            }
+        }
+    }
+
+    /// Mehr volle Sitzungen am Tag schafft kaum jemand.
+    private static let sessionsPerDay = 3.0
+    /// Weniger Rest ist den Aufwand nicht wert.
+    private static let worthwhile = 10.0
+
+    /// Was beim bisherigen Tempo zum Wochen-Reset übrig bliebe. Erst nach einem Tag aussagekräftig.
+    static func projectedUnused(week: UsageWindow, now: Date) -> Double? {
+        guard let reset = week.resetsAt, reset > now else { return nil }
+        let length = 7 * 86_400.0, elapsed = length - reset.timeIntervalSince(now)
+        guard elapsed >= 86_400 else { return nil }
+        return max(0, 100 - week.percent * length / elapsed)
+    }
+
+    static func isWorthwhile(week: UsageWindow, now: Date) -> Bool {
+        projectedUnused(week: week, now: now).map { $0 >= worthwhile } ?? false
+    }
+
+    static func advice(for snapshot: UsageSnapshot, history: [HistoryPoint], now: Date) -> Advice? {
+        guard let week = snapshot.windows.first(where: { $0.id == "seven_day" }), let reset = week.resetsAt, reset > now else { return nil }
+        guard let unused = projectedUnused(week: week, now: now) else { return .tooEarly }
+        guard unused >= worthwhile else { return .notNeeded }
+        // So früh anfangen, dass der Rest in volle Sitzungen passt. Ohne eigenen Verlauf zwei Tage vorher.
+        let days = weekPerSession(history).map { max(1, unused / $0 / sessionsPerDay) } ?? 2
+        let latest = reset.addingTimeInterval(-days * 86_400)
+        let start = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: latest) ?? latest
+        if start > now { return .later(start, unused: unused) }
+        if let session = snapshot.windows.first(where: { $0.id == "five_hour" }), session.percent >= 90,
+           let next = session.resetsAt, next > now, next < reset { return .afterSession(next, unused: unused) }
+        return .now(unused: unused)
     }
 
     static func summary(resetsAt: Date, fullSessions: Int?, now: Date) -> String {
@@ -26,13 +93,15 @@ enum Leftover {
         return expiry + " " + tr("Volle Sitzungen damit: etwa \(fullSessions).", "Full sessions this covers: about \(fullSessions).")
     }
 
-    struct Idea: Identifiable {
+    struct Idea: Identifiable, Codable, Equatable {
         let id: Int
-        let title: String
-        let prompt: String
+        var title: String
+        var prompt: String
+
+        var isEmpty: Bool { (title + prompt).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }
 
-    /// Aufträge, die viel Limit brauchen und trotzdem etwas bringen.
+    /// Vorgegebene Aufträge, die viel Limit brauchen und trotzdem etwas bringen.
     static var ideas: [Idea] {
         [
             (tr("Fehler suchen", "Find bugs"),
