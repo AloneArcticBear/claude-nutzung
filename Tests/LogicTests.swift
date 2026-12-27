@@ -231,6 +231,9 @@ enum LogicTests {
 
     static func english() {
         check(changeText(340, comparedTo: 100) == "3,4-mal so viel wie" && changeText(5, comparedTo: 0) == nil, "Vergleichstext")
+        check(remainingTime(until: after(47), now: now) == "47 Min." && remainingTime(until: after(106.2), now: now) == "1 Std., 47 Min."
+                && remainingTime(until: after(120), now: now) == "2 Std." && remainingTime(until: after(0), now: now) == nil, "Restzeit in Stunden und Minuten")
+        check(remainingTime(until: after(5 * 1440 + 18 * 60 + 40), now: now)?.contains("18 Std.") == true && remainingTime(until: after(5 * 1440 + 18 * 60 + 40), now: now)?.contains("Min.") == false, "Restzeit ab einem Tag ohne Minuten")
         Language.current = .english
         check(session(50, resetIn: 10).title == "Current session (5 h)" && percentText(56.4) == "56%", "Englisch: Titel und Prozent")
         check(countdown(to: after(3 * 24 * 60 + 5), now: now) == "3 d" && changeText(80, comparedTo: 100) == "20% less than", "Englisch: Texte")

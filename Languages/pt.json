@@ -236,5 +236,6 @@
  "Not available yet, using the Mac clock until then.": "Ainda não disponível; por enquanto vale o relógio do Mac.",
  "The Mac clock is accurate.": "O relógio do Mac está certo.",
  "The Mac clock is fast by %1": "O relógio do Mac está adiantado: %1",
- "The Mac clock is slow by %1": "O relógio do Mac está atrasado: %1"
+ "The Mac clock is slow by %1": "O relógio do Mac está atrasado: %1",
+ "%1 left": "faltam %1"
 }

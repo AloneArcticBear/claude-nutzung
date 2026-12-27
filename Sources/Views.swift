@@ -347,7 +347,13 @@ struct WindowRow: View {
             }
             .font(.callout)
             Meter(fraction: window.percent / 100, color: Color(nsColor: mode.base), showsGradient: mode == .traffic)
-            if let text = resetText { Text(text).font(.caption).foregroundStyle(.secondary) }
+            // Zählt auch zwischen zwei Abfragen weiter.
+            TimelineView(.periodic(from: .now, by: 10)) { _ in
+                ViewThatFits(in: .horizontal) {
+                    resetRow(shortDay: false)
+                    resetRow(shortDay: true)
+                }
+            }
             if let forecast { forecastLabel(forecast) }
         }
         .accessibilityElement(children: .combine)
@@ -362,10 +368,21 @@ struct WindowRow: View {
         }
     }
 
-    private var resetText: String? {
+    @ViewBuilder
+    private func resetRow(shortDay: Bool) -> some View {
+        if let text = resetText(shortDay: shortDay) {
+            let rest = window.resetsAt.flatMap { remainingTime(until: $0) }.map { " · " + tr("noch \($0)", "\($0) left") } ?? ""
+            Text(text + rest)
+                .lineLimit(1)
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func resetText(shortDay: Bool) -> String? {
         guard let date = window.resetsAt else { return nil }
         if date <= NetworkClock.now { return tr("Wurde gerade zurückgesetzt", "Was just reset") }
-        return tr("Reset \(relativeTime(date))", "Resets \(relativeTime(date))")
+        let time = relativeTime(date, shortDay: shortDay)
+        return tr("Reset \(time)", "Resets \(time)")
     }
 }
 

@@ -2,14 +2,14 @@
 import Foundation
 
 /// "heute um 16:20", "morgen um 09:00" oder "Mittwoch, 30. Dez. um 11:07".
-func relativeTime(_ date: Date, now: Date = NetworkClock.now) -> String {
+func relativeTime(_ date: Date, now: Date = NetworkClock.now, shortDay: Bool = false) -> String {
     let calendar = Calendar.current
     let time = date.formatted(Date.FormatStyle(locale: appLocale).hour().minute())
     if calendar.isDate(date, inSameDayAs: now) { return tr("heute um \(time)", "today at \(time)") }
     if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(date, inSameDayAs: tomorrow) {
         return tr("morgen um \(time)", "tomorrow at \(time)")
     }
-    let day = date.formatted(Date.FormatStyle(locale: appLocale).weekday(.wide).day().month())
+    let day = date.formatted(Date.FormatStyle(locale: appLocale).weekday(shortDay ? .abbreviated : .wide).day().month())
     return tr("\(day) um \(time)", "\(day) at \(time)")
 }
 
@@ -19,6 +19,14 @@ func countdown(to date: Date, now: Date = NetworkClock.now) -> String? {
     guard minutes > 0 else { return nil }
     if minutes >= 24 * 60 { return tr("\(minutes / (24 * 60)) T", "\(minutes / (24 * 60)) d") }
     return "\(minutes / 60):\(String(format: "%02d", minutes % 60)) h"
+}
+
+/// Restzeit im Fenster: "47 Min.", "1 Std., 47 Min." oder ab einem Tag "5 Tg., 18 Std.".
+func remainingTime(until date: Date, now: Date = NetworkClock.now) -> String? {
+    let minutes = Int((date.timeIntervalSince(now) / 60).rounded(.up))
+    guard minutes > 0 else { return nil }
+    let shown = minutes >= 24 * 60 ? minutes / 60 * 60 : minutes
+    return Duration.seconds(shown * 60).formatted(.units(allowed: [.days, .hours, .minutes], width: .abbreviated).locale(appLocale))
 }
 
 /// Hochrechnung, ob ein Limit vor dem Reset voll ist.

@@ -236,5 +236,6 @@
  "Not available yet, using the Mac clock until then.": "Henüz alınamadı, o zamana kadar Mac saati geçerli.",
  "The Mac clock is accurate.": "Mac saati doğru.",
  "The Mac clock is fast by %1": "Mac saati ileri: %1",
- "The Mac clock is slow by %1": "Mac saati geri: %1"
+ "The Mac clock is slow by %1": "Mac saati geri: %1",
+ "%1 left": "%1 kaldı"
 }

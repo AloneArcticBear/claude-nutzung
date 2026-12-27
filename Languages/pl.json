@@ -236,5 +236,6 @@
  "Not available yet, using the Mac clock until then.": "Jeszcze niedostępny, na razie używany jest zegar Maca.",
  "The Mac clock is accurate.": "Zegar Maca działa dokładnie.",
  "The Mac clock is fast by %1": "Zegar Maca się spieszy: %1",
- "The Mac clock is slow by %1": "Zegar Maca się spóźnia: %1"
+ "The Mac clock is slow by %1": "Zegar Maca się spóźnia: %1",
+ "%1 left": "za %1"
 }
