@@ -1,0 +1,176 @@
+//claude
+import Foundation
+
+/// Ein gespeicherter Messwert der Limits.
+struct HistoryPoint: Codable, Equatable {
+    let date: Date
+    let session: Double
+    let week: Double?
+    /// Fehlt bei Messwerten aus älteren Versionen.
+    var sessionReset: Date?
+}
+
+/// Merkt sich die abgefragten Prozentwerte, denn Claude liefert nur den aktuellen Stand.
+enum History {
+    private static let maxAge: TimeInterval = 30 * 86_400
+
+    private static var file: URL { UsageClient.dataDirectory().appendingPathComponent("verlauf.json") }
+
+    static func load() -> [HistoryPoint] {
+        guard let data = try? Data(contentsOf: file) else { return [] }
+        return (try? JSONDecoder().decode([HistoryPoint].self, from: data)) ?? []
+    }
+
+    static func append(_ snapshot: UsageSnapshot, to points: [HistoryPoint]) -> [HistoryPoint] {
+        guard let session = snapshot.session else { return points }
+        let week = snapshot.windows.first { $0.id == "seven_day" }?.percent
+        var result = points.filter { snapshot.fetchedAt.timeIntervalSince($0.date) < maxAge }
+        result.append(HistoryPoint(date: snapshot.fetchedAt, session: session.percent, week: week,
+                                   sessionReset: session.resetsAt))
+        if let data = try? JSONEncoder().encode(result) { try? data.write(to: file, options: .atomic) }
+        return result
+    }
+}
+
+/// Tokens zu einem Namen (Modell oder Projekt).
+struct NamedTokens: Identifiable, Equatable {
+    let name: String
+    let tokens: Int
+    var id: String { name }
+}
+
+struct DayTokens: Identifiable, Equatable {
+    let day: Date
+    let tokens: Int
+    var id: Date { day }
+}
+
+/// Token-Verbrauch aus den lokalen Claude-Code-Protokollen.
+/// Gelesen werden nur Modell, Zeitpunkt und Tokenzahlen, keine Gesprächsinhalte.
+struct TokenStatistics: Equatable {
+    struct Entry: Equatable {
+        let date: Date
+        let day: Date
+        let model: String
+        let project: String
+        let tokens: Int
+        let cost: Double
+    }
+
+    let entries: [Entry]
+    let scannedAt: Date
+
+    func days(_ count: Int, now: Date = Date()) -> [DayTokens] {
+        let calendar = Calendar.current
+        let sums = Dictionary(grouping: entries, by: \.day).mapValues { $0.reduce(0) { $0 + $1.tokens } }
+        let today = calendar.startOfDay(for: now)
+        return (0..<count).reversed().compactMap { calendar.date(byAdding: .day, value: -$0, to: today) }
+            .map { DayTokens(day: $0, tokens: sums[$0] ?? 0) }
+    }
+
+    func models(_ count: Int, now: Date = Date()) -> [NamedTokens] { ranking(count, by: \.model, now: now) }
+
+    func projects(_ count: Int, now: Date = Date()) -> [NamedTokens] { ranking(count, by: \.project, now: now) }
+
+    /// Tokens nach Wochentag (0 = Montag) und Stunde der letzten 30 Tage.
+    func heatmap(now: Date = Date()) -> [[Int]] {
+        var grid = Array(repeating: Array(repeating: 0, count: 24), count: 7)
+        guard let first = days(30, now: now).first?.day else { return grid }
+        let calendar = Calendar.current
+        for entry in entries where entry.day >= first {
+            let parts = calendar.dateComponents([.weekday, .hour], from: entry.date)
+            grid[((parts.weekday ?? 2) + 5) % 7][parts.hour ?? 0] += entry.tokens
+        }
+        return grid
+    }
+
+    private func ranking(_ count: Int, by key: KeyPath<Entry, String>, now: Date) -> [NamedTokens] {
+        guard let first = days(count, now: now).first?.day else { return [] }
+        return Dictionary(grouping: entries.filter { $0.day >= first }, by: { $0[keyPath: key] })
+            .map { NamedTokens(name: $0.key, tokens: $0.value.reduce(0) { $0 + $1.tokens }) }
+            .sorted { ($0.tokens, $1.name) > ($1.tokens, $0.name) }
+    }
+
+    /// Blockiert, daher nur im Hintergrund aufrufen.
+    static func scan(now: Date = Date()) -> TokenStatistics {
+        let root = ProcessInfo.processInfo.environment["CLAUDE_USAGE_PROJECTS"].map { URL(fileURLWithPath: $0) }
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/projects")
+        let oldest = now.addingTimeInterval(-31 * 86_400)
+        let keys: [URLResourceKey] = [.contentModificationDateKey]
+        let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys)?
+            .compactMap { $0 as? URL }
+            .filter {
+                $0.pathExtension == "jsonl"
+                    && (try? $0.resourceValues(forKeys: Set(keys)).contentModificationDate).flatMap { $0 } ?? .distantPast > oldest
+            } ?? []
+
+        // Eine Antwort steht oft mehrfach im Protokoll, daher zählt jede ID nur einmal.
+        var byID: [String: Entry] = [:]
+        var projectNames: [String: String] = [:]
+        let formatter = ISO8601DateFormatter()
+        let marker = Data("\"usage\"".utf8)
+        for file in files {
+            guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { continue }
+            let folder = projectFolder(of: file, root: root)
+            let project = projectNames[folder] ?? projectName(folder: folder, data: data)
+            projectNames[folder] = project
+            for line in data.split(separator: 0x0A) where line.range(of: marker) != nil {
+                autoreleasepool {
+                    guard let object = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
+                          object["type"] as? String == "assistant",
+                          let message = object["message"] as? [String: Any],
+                          let id = message["id"] as? String,
+                          let model = message["model"] as? String, model.hasPrefix("claude"),
+                          let usage = message["usage"] as? [String: Any],
+                          let stamp = object["timestamp"] as? String,
+                          let date = formatter.date(from: stamp.prefix(19) + "Z")
+                    else { return }
+                    // Cache-Lesezugriffe zählen nicht mit, sie würden alles andere überdecken.
+                    let tokens = ["input_tokens", "output_tokens", "cache_creation_input_tokens"]
+                        .reduce(0) { $0 + (usage[$1] as? Int ?? 0) }
+                    if tokens > byID[id]?.tokens ?? 0 {
+                        byID[id] = Entry(date: date, day: Calendar.current.startOfDay(for: date),
+                                         model: displayName(model), project: project, tokens: tokens,
+                                         cost: UsageWeight.cost(model: model, usage: usage))
+                    }
+                }
+            }
+        }
+        return TokenStatistics(entries: Array(byID.values), scannedAt: now)
+    }
+
+    private static func projectFolder(of file: URL, root: URL) -> String {
+        let base = root.standardizedFileURL.pathComponents.count
+        let parts = file.standardizedFileURL.pathComponents
+        return parts.count > base ? parts[base] : ""
+    }
+
+    /// Der Ordnername ist der Projektpfad mit "-" statt Sonderzeichen. Den echten Namen liefert
+    /// das "cwd"-Feld, das genau zu diesem Ordner passt.
+    private static func projectName(folder: String, data: Data) -> String {
+        if folder.contains("-scratch-workspaces-") || folder.hasPrefix("-private-tmp") || folder.hasPrefix("-tmp") {
+            return "Ohne Projekt"
+        }
+        let marker = Data("\"cwd\"".utf8)
+        for line in data.split(separator: 0x0A).lazy.filter({ $0.range(of: marker) != nil }).prefix(50) {
+            guard let object = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
+                  let path = object["cwd"] as? String, encode(path) == folder else { continue }
+            // Worktrees zählen zum eigentlichen Projekt.
+            let project = path.components(separatedBy: "/.claude/worktrees/")[0]
+            return URL(fileURLWithPath: project).lastPathComponent
+        }
+        return folder.split(separator: "-").last.map(String.init) ?? folder
+    }
+
+    private static func encode(_ path: String) -> String {
+        String(path.map { $0.isASCII && ($0.isLetter || $0.isNumber) ? $0 : "-" })
+    }
+
+    /// "claude-opus-4-8" wird zu "Opus 4.8", ein angehängtes Datum fällt weg.
+    static func displayName(_ model: String) -> String {
+        let parts = model.split(separator: "-").dropFirst().filter { !($0.count == 8 && Int($0) != nil) }
+        let words = parts.filter { Int($0) == nil }.map { $0.capitalized }
+        let version = parts.filter { Int($0) != nil }.joined(separator: ".")
+        return (words + (version.isEmpty ? [] : [version])).joined(separator: " ")
+    }
+}
