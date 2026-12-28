@@ -19,6 +19,8 @@ struct Archive: Codable, Equatable {
     /// In dieser Zeitzone werden die Tage gezählt. Sie bleibt fest, sonst zählte Verbrauch nach einer Reise für zwei Tage.
     /// Fehlt in Dateien aus Version 1.3.
     var timeZone: String?
+    /// Bis hier sind Tage neu gezählt, an denen die Mac-Uhr falsch ging.
+    var clockCorrectedUntil: Date?
 }
 
 enum DayArchive {
@@ -30,22 +32,33 @@ enum DayArchive {
     static var exists: Bool { FileManager.default.fileExists(atPath: file.path) }
 
     /// Übernimmt neue Tagessummen und liefert alles bisher Gespeicherte. Blockiert.
-    static func update(with entries: [TokenStatistics.Entry], now: Date = NetworkClock.now) -> Archive {
+    static func update(with entries: [TokenStatistics.Entry], clock: ClockLog = ClockLog(), now: Date = NetworkClock.now) -> Archive {
         let stored = load()
         let zone = stored?.timeZone ?? TimeZone.current.identifier
-        let result = next(stored, records(from: entries, zone: zone), now: now, zone: zone)
+        let result = next(stored, records(from: entries, zone: zone), now: now, zone: zone, clock: clock)
         if result != stored, let data = try? JSONEncoder().encode(result) {
             try? data.write(to: file, options: .atomic)
         }
         return result
     }
 
-    static func next(_ stored: Archive?, _ new: [DayRecord], now: Date, zone: String? = nil) -> Archive {
+    static func next(_ stored: Archive?, _ new: [DayRecord], now: Date, zone: String? = nil, clock: ClockLog = ClockLog()) -> Archive {
         let logsSince = self.logsSince(now, zone: zone)
         // Lief die App länger nicht als die Protokolle halten, beginnt die lückenlose Zeit neu.
         let complete = stored.flatMap { $0.updated >= logsSince ? $0.completeSince : nil } ?? logsSince
-        return Archive(completeSince: complete, updated: name(of: now, zone: zone), days: merge(stored?.days ?? [], new),
-                       timeZone: zone)
+        // Mit falscher Uhr gezählte Tage neu zählen, sonst bliebe dort der zu hohe Wert stehen.
+        let done = stored?.clockCorrectedUntil
+        let wrong = clock.spans.filter { $0.deviation != 0 && $0.until > done ?? .distantPast }
+        var recount: Set<String> = []
+        for span in wrong {
+            for shift in [0, span.deviation] {
+                for time in stride(from: span.from, to: span.until, by: 3600) { recount.insert(name(of: time.addingTimeInterval(shift), zone: zone)) }
+                recount.insert(name(of: span.until.addingTimeInterval(shift), zone: zone))
+            }
+        }
+        let kept = (stored?.days ?? []).filter { !recount.contains($0.day) || $0.day < logsSince }
+        return Archive(completeSince: complete, updated: name(of: now, zone: zone), days: merge(kept, new),
+                       timeZone: zone, clockCorrectedUntil: wrong.map(\.until).max() ?? done)
     }
 
     static func logsSince(_ now: Date, zone: String? = nil) -> String {

@@ -20,6 +20,8 @@ final class UsageStore: ObservableObject {
     /// Um wie viele Sekunden die Mac-Uhr vorgeht, nil ohne Internetzeit.
     @Published private(set) var macDeviation: TimeInterval?
     private var nextClockSync = 0.0
+    private var clockLog = ClockLog.load()
+    private var nextClockSave = 0.0
 
     /// Wird nach jeder erfolgreichen Abfrage aufgerufen.
     var onSnapshot: ((UsageSnapshot) -> Void)?
@@ -77,12 +79,24 @@ final class UsageStore: ObservableObject {
         guard settings.networkTime else { return }
         // Zeigt auch, wenn jemand die Mac-Uhr zwischendurch verstellt.
         if let deviation = NetworkClock.macDeviation, abs(deviation - (macDeviation ?? 0)) >= 1 { macDeviation = deviation }
+        recordClock()
         guard NetworkClock.counter() >= nextClockSync else { return }
         nextClockSync = NetworkClock.counter() + 300
         Task {
             if await NetworkClock.sync() { nextClockSync = NetworkClock.counter() + 3600 }
             macDeviation = NetworkClock.macDeviation
+            recordClock()
         }
+    }
+
+    /// Merkt sich falsch gehende Zeiträume und wertet die Protokolle dann neu aus.
+    private func recordClock() {
+        guard let deviation = NetworkClock.macDeviation else { return }
+        let hasChanged = clockLog.record(deviation, now: NetworkClock.now)
+        guard hasChanged || NetworkClock.counter() >= nextClockSave else { return }
+        nextClockSave = NetworkClock.counter() + 300
+        clockLog.save()
+        if hasChanged { refreshStatistics(force: true) }
     }
 
     private func schedule(minutes: Int) {

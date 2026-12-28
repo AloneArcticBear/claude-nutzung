@@ -33,6 +33,7 @@ enum LogicTests {
         leftover()
         sessionLine()
         internetTime()
+        wrongClock()
         grantedReset()
         languages()
         MainActor.assumeIsolated { languageChoice(); ownIdeas() }
@@ -306,6 +307,33 @@ enum LogicTests {
         // Schlief der Mac über den normalen Wochen-Reset, ist das kein Sonder-Reset.
         let asleep = [point(-60, 80), point(-1, 40), point(0, 40)]
         check(Forecast.make(for: week(40, hours: 120), history: asleep, now: now) == Forecast.make(for: week(40, hours: 120), history: [], now: now), "Normaler Wochen-Reset ändert die Prognose nicht")
+    }
+
+    static func wrongClock() {
+        // 60 bis 180 Minuten nach "now" ging der Mac zwei Stunden nach, danach wieder richtig.
+        var log = ClockLog()
+        check(!log.record(0.02, now: after(0)) && !log.record(-20, now: after(60)) && log.spans.count == 1, "Uhr: kleine Abweichung zählt als richtig")
+        check(log.record(-7200, now: after(60.2)) && !log.record(-7201, now: after(180)) && log.record(0, now: after(180.2)) && log.spans.count == 3,
+              "Uhr: Verstellen erkannt")
+        check(log.corrected(after(30), after: nil) == after(30), "Uhr: Zeitstempel davor bleibt")
+        check(log.corrected(after(-30), after: after(55)) == after(90), "Uhr: Zeitstempel nach dem Zurückstellen verschoben")
+        check(log.corrected(after(-30), after: after(-31)) == after(-30), "Uhr: gleiche Uhrzeit vor dem Verstellen bleibt")
+        check(log.corrected(after(200), after: after(170)) == after(200), "Uhr: danach wieder unverändert")
+        check(log.corrected(after(-14_400), after: after(100)) == after(-14_400), "Uhr: ältere Kopien bleiben")
+        check(ClockLog().corrected(after(5), after: nil) == after(5), "Uhr: ohne Beobachtung unverändert")
+        var fast = ClockLog(spans: [.init(from: after(0), until: after(60), deviation: 10_800)])
+        check(fast.corrected(after(210), after: nil) == after(30), "Uhr: vorgehende Uhr korrigiert")
+        check(fast.record(0, now: after(60 * 24 * 60)) && fast.spans.count == 1, "Uhr: alte Zeiträume entfallen")
+
+        func record(_ day: String, _ tokens: Int) -> DayRecord { DayRecord(day: day, model: "Opus", project: "a", tokens: tokens, cost: 0) }
+        let zone = "UTC", day = { DayArchive.name(of: $0, zone: zone) }
+        let noon = Date(timeIntervalSince1970: 1_800_014_400 - 1_800_014_400.truncatingRemainder(dividingBy: 86_400))
+        let clock = ClockLog(spans: [.init(from: noon, until: noon.addingTimeInterval(3600), deviation: -7200)])
+        let (old, new) = (day(noon.addingTimeInterval(-7200)), day(noon))
+        let stored = DayArchive.next(nil, [record(old, 100)], now: noon, zone: zone)
+        let fixed = DayArchive.next(stored, [record(old, 60), record(new, 40)], now: noon.addingTimeInterval(7200), zone: zone, clock: clock)
+        check(old != new && fixed.days == [record(old, 60), record(new, 40)], "Archiv: Tage mit falscher Uhr neu gezählt")
+        check(DayArchive.next(fixed, [], now: noon.addingTimeInterval(9000), zone: zone, clock: clock).days == fixed.days, "Archiv: nur einmal neu gezählt")
     }
 
     static func internetTime() {

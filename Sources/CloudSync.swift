@@ -146,8 +146,9 @@ struct StatisticsResult {
     /// Blockiert, daher nur im Hintergrund aufrufen.
     static func load(history: [HistoryPoint], sync: Bool) -> StatisticsResult {
         // Beim ersten Mal alles übernehmen, was an Protokollen noch da ist.
-        let own = TokenStatistics.scan(allFiles: !DayArchive.exists)
-        let archive = DayArchive.update(with: own.entries)
+        let clock = NetworkClock.isEnabled ? ClockLog.load() : ClockLog()
+        let own = TokenStatistics.scan(allFiles: !DayArchive.exists, clock: clock)
+        let archive = DayArchive.update(with: own.entries, clock: clock)
         var entries = own.entries
         var others: [CloudSync.File] = []
         var problem: String?

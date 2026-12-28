@@ -184,7 +184,7 @@ struct TokenStatistics: Equatable {
     }
 
     /// Blockiert, daher nur im Hintergrund aufrufen. "allFiles" liest auch ältere Protokolle als 31 Tage.
-    static func scan(now: Date = NetworkClock.now, allFiles: Bool = false) -> TokenStatistics {
+    static func scan(now: Date = NetworkClock.now, allFiles: Bool = false, clock: ClockLog = ClockLog()) -> TokenStatistics {
         let root = ProcessInfo.processInfo.environment["CLAUDE_USAGE_PROJECTS"].map { URL(fileURLWithPath: $0) }
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/projects")
         // Das Änderungsdatum der Dateien stammt von der Mac-Uhr.
@@ -208,6 +208,7 @@ struct TokenStatistics: Equatable {
             let folder = projectFolder(of: file, root: root)
             let project = projectNames[folder] ?? projectName(folder: folder, data: data)
             projectNames[folder] = project
+            var previous: Date?
             for line in data.split(separator: 0x0A) where line.range(of: marker) != nil {
                 autoreleasepool {
                     guard let object = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
@@ -217,12 +218,17 @@ struct TokenStatistics: Equatable {
                           let model = message["model"] as? String, model.hasPrefix("claude"),
                           let usage = message["usage"] as? [String: Any],
                           let stamp = object["timestamp"] as? String,
-                          let date = formatter.date(from: stamp.prefix(19) + "Z")
+                          let written = formatter.date(from: stamp.prefix(19) + "Z")
                     else { return }
+                    let date = clock.corrected(written, after: previous)
+                    previous = date
                     // Cache-Lesezugriffe zählen nicht mit, sie würden alles andere überdecken.
                     let tokens = ["input_tokens", "output_tokens", "cache_creation_input_tokens"]
                         .reduce(0) { $0 + (usage[$1] as? Int ?? 0) }
-                    if tokens > byID[id]?.tokens ?? 0 {
+                    let known = byID[id]
+                    // In einer Kopie kann die Reihenfolge fehlen, die eine doppelte Uhrzeit klärt. Dann gilt der spätere Zeitpunkt.
+                    let isClearer = clock.hasDeviation && known.map { tokens == $0.tokens && date.timeIntervalSince($0.date) > ClockLog.threshold } ?? false
+                    if tokens > known?.tokens ?? 0 || isClearer {
                         byID[id] = Entry(id: id, date: date, model: displayName(model),
                                          project: project, device: device, tokens: tokens,
                                          cost: UsageWeight.cost(model: model, usage: usage))
