@@ -37,9 +37,27 @@ enum UsageWeight {
 /// niedrigsten Verhältnis abgelesen, denn dort lief vermutlich kaum etwas nebenbei.
 struct UsageEstimate {
     struct Share: Equatable {
+        struct Part: Equatable {
+            let device: String
+            let fraction: Double
+        }
+
         let external: Double
+        /// Anteil jedes Macs mit Claude Code.
+        var devices: [Part] = []
+        func part(_ device: String) -> Part? { devices.first { $0.device == device } }
         /// Anteil außerhalb in Prozent, auf 5 gerundet, damit er nicht genauer wirkt, als er ist.
-        var externalPercent: Int { Int((external * 20).rounded()) * 5 }
+        var externalPercent: Int { Self.rounded(external) }
+        /// Anteile der Macs in Prozent, dahinter der Rest. Auf 5 gerundet und so verteilt, dass es zusammen 100 ergibt.
+        func percents(_ macs: [String]) -> [Int] {
+            let parts = macs.map { (part($0)?.fraction ?? 0) * 20 }
+            let values = parts + [max(20 - parts.reduce(0, +), 0)]
+            var steps = values.map { Int(($0 + 1e-9).rounded(.down)) }
+            let order = values.indices.sorted { values[$0] - Double(steps[$0]) > values[$1] - Double(steps[$1]) }
+            for index in order.prefix(max(20 - steps.reduce(0, +), 0)) { steps[index] += 1 }
+            return steps.map { $0 * 5 }
+        }
+        private static func rounded(_ value: Double) -> Int { Int((value * 20).rounded()) * 5 }
     }
 
     static let neededSegments = 4
@@ -49,8 +67,9 @@ struct UsageEstimate {
     private struct Interval {
         let end: Date
         let rise: Double
-        let cost: Double
+        let costs: [String: Double]
         let window: Int
+        var cost: Double { costs.values.reduce(0, +) }
     }
 
     private let intervals: [Interval]
@@ -69,14 +88,14 @@ struct UsageEstimate {
         for (old, new) in zip(points, points.dropFirst()) {
             let isNewWindow = Self.isNewWindow(old, new)
             if isNewWindow { window += 1 }
-            var cost = 0.0
+            var parts: [String: Double] = [:]
             while next < costs.count, costs[next].date <= new.date {
-                cost += costs[next].cost
+                parts[costs[next].device, default: 0] += costs[next].cost
                 next += 1
             }
             // Nach einem Reset beginnt die Zählung bei 0.
             let rise = isNewWindow ? new.session : max(new.session - old.session, 0)
-            result.append(Interval(end: new.date, rise: rise, cost: cost, window: window))
+            result.append(Interval(end: new.date, rise: rise, costs: parts, window: window))
         }
         intervals = result
 
@@ -105,12 +124,18 @@ struct UsageEstimate {
         guard total >= Self.minimumPercent else { return nil }
         if selected.allSatisfy({ $0.cost == 0 }) { return Share(external: 1) }
         guard let percentPerCost else { return nil }
-        let external = Dictionary(grouping: selected, by: \.window).values.reduce(0) { sum, group in
+        var external = 0.0
+        var devices: [String: Double] = [:]
+        for group in Dictionary(grouping: selected, by: \.window).values {
             let rise = group.reduce(0) { $0 + $1.rise }
-            let local = group.reduce(0) { $0 + $1.cost } * percentPerCost
-            return sum + max(rise - local, 0)
+            let costs = group.reduce(into: [String: Double]()) { $0.merge($1.costs, uniquingKeysWith: +) }
+            let cost = costs.values.reduce(0, +), local = min(cost * percentPerCost, rise)
+            external += rise - local
+            guard cost > 0 else { continue }
+            for (device, own) in costs { devices[device, default: 0] += local * own / cost }
         }
-        return Share(external: external / total)
+        return Share(external: external / total, devices: devices.map { .init(device: $0.key, fraction: $0.value / total) }
+            .sorted { ($1.fraction, $0.device) < ($0.fraction, $1.device) })
     }
 
     private static func isNewWindow(_ old: HistoryPoint, _ new: HistoryPoint) -> Bool {

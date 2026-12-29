@@ -43,7 +43,8 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 /// Zustand der Oberfläche. @State ist ein Makro, das den reinen Command Line Tools fehlt.
 @MainActor
 final class ViewState: ObservableObject {
-    @Published var tab: Tab
+    /// Ein Klick auf einen Reiter führt auch aus der Änderungsliste heraus.
+    @Published var tab: Tab { didSet { showsChangelog = false } }
     @Published var page: StatisticsPage = .overview
     /// Tage, 0 steht für die Monatsansicht.
     @Published var range = 7
@@ -63,6 +64,11 @@ final class ViewState: ObservableObject {
     @Published var selectedDay: Date?
     @Published var selectedTime: Date?
     @Published var selectedMonth: String?
+    /// Name des Macs, dessen Statistik zu sehen ist. nil steht für alle.
+    @Published var mac: String?
+    @Published var showsChangelog = false
+    /// Version vor der letzten Aktualisierung, bis der Hinweis weggeklickt ist.
+    @Published var updatedFrom: String? = UserDefaults.standard.string(forKey: "updatedFrom")
     var exportCSV: () -> Void = {}
     var chooseSyncFolder: () -> Void = {}
 
@@ -94,12 +100,12 @@ struct UsageView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            switch state.tab {
+            if state.showsChangelog { ChangelogView(updater: updater, state: state) } else { switch state.tab {
             case .limits: limits
             case .statistics: StatisticsView(store: store, state: state, color: Color(nsColor: settings.colorMode.base),
                                               showsGradient: settings.colorMode == .traffic)
             case .settings: SettingsView(store: store, settings: settings, notifier: notifier, updater: updater, state: state)
-            }
+            } }
             Divider()
             footer
         }
@@ -122,13 +128,28 @@ struct UsageView: View {
         if store.snapshot != nil { ideas }
         if let error = store.error { errorSection(error) }
         if let version = updater.available {
+            updateHint(tr("Version \(version) ist da", "Version \(version) is available"), "arrow.down.circle")
+        } else if let old = state.updatedFrom, UpdateCheck.isNewer(UpdateCheck.currentVersion, than: old) {
+            updateHint(tr("Aktualisiert auf Version \(UpdateCheck.currentVersion)", "Updated to version \(UpdateCheck.currentVersion)"), "checkmark.circle")
+        }
+    }
+
+    private func updateHint(_ title: String, _ symbol: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(title, systemImage: symbol).font(.callout).fontWeight(.medium)
             HStack {
-                Label(tr("Version \(version) ist da", "Version \(version) is available"), systemImage: "arrow.down.circle")
-                    .fontWeight(.medium)
-                Spacer()
-                Link(tr("Laden", "Download"), destination: UpdateCheck.page)
+                if updater.available != nil {
+                    InstallButton(updater: updater)
+                } else {
+                    Button(tr("Ausblenden", "Dismiss")) {
+                        state.updatedFrom = nil
+                        UserDefaults.standard.removeObject(forKey: "updatedFrom")
+                    }
+                }
+                Button(tr("Was ist neu?", "What’s new?")) { state.showsChangelog = true }
             }
-            .font(.callout)
+            .controlSize(.small)
+            if case .installFailed(let reason) = updater.status { UpdateProblem(reason: reason) }
         }
     }
 
@@ -330,6 +351,99 @@ struct UsageView: View {
     }
 }
 
+struct InstallButton: View {
+    @ObservedObject var updater: Updater
+
+    var body: some View {
+        Button(title) { updater.install() }.disabled(updater.isBusy)
+    }
+
+    private var title: String {
+        switch updater.status {
+        case .downloading: return tr("Wird geladen …", "Loading …")
+        case .installing: return tr("Wird installiert …", "Installing …")
+        default: return tr("Jetzt installieren", "Install now")
+        }
+    }
+}
+
+struct UpdateProblem: View {
+    let reason: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(reason).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+            Link(tr("Von Hand laden", "Download manually"), destination: UpdateCheck.page)
+        }
+        .font(.caption)
+    }
+}
+
+/// Änderungen aller Versionen, die neueste zuerst.
+struct ChangelogView: View {
+    @ObservedObject var updater: Updater
+    @ObservedObject var state: ViewState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(tr("Änderungen", "Changes")).fontWeight(.medium)
+                Spacer()
+                Button(tr("Fertig", "Done")) { state.showsChangelog = false }.controlSize(.small)
+            }
+            if updater.releases.isEmpty {
+                Text(updater.isBusy ? tr("Wird geladen …", "Loading …")
+                    : tr("Die Liste ist noch nicht geladen. Suche dafür einmal nach Updates.", "The list hasn’t been loaded yet. Check for updates once to get it."))
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) { ForEach(updater.releases) { release($0) } }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(height: 380)
+            }
+        }
+        .onAppear { if updater.releases.isEmpty { updater.check() } }
+    }
+
+    private func release(_ release: Release) -> some View {
+        let lines = release.notes(german: Language.isGerman).components(separatedBy: .newlines).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text(tr("Version \(release.version)", "Version \(release.version)")).fontWeight(.semibold)
+                if release.version == UpdateCheck.currentVersion {
+                    Text(tr("installiert", "installed")).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if let date = release.date {
+                    Text(date.formatted(Date.FormatStyle(locale: appLocale).day().month(.abbreviated).year())).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            ForEach(lines.indices, id: \.self) { line(lines[$0]) }
+        }
+        .font(.callout)
+    }
+
+    @ViewBuilder
+    private func line(_ text: String) -> some View {
+        if text.hasPrefix("#") {
+            Text(text.drop { $0 == "#" || $0 == " " }).font(.caption).fontWeight(.medium).foregroundStyle(.secondary)
+        } else if text.hasPrefix("- ") {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("•")
+                Text(formatted(String(text.dropFirst(2)))).fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.caption)
+        } else {
+            Text(formatted(text)).font(.caption).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func formatted(_ text: String) -> AttributedString {
+        (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+    }
+}
+
 struct WindowRow: View {
     let window: UsageWindow
     let mode: ColorMode
@@ -437,8 +551,10 @@ struct StatisticsView: View {
             if state.page == .overview {
                 sessionHistory
                 Divider()
+            } else if macs.count > 1 {
+                macPicker
             }
-            if let statistics = store.statistics {
+            if let statistics = store.statistics.map({ data in shownMac.map(data.only) ?? data }) {
                 switch state.page {
                 case .overview: origin
                 case .tokens:
@@ -451,6 +567,51 @@ struct StatisticsView: View {
             }
         }
         .onAppear { store.refreshStatistics() }
+    }
+
+    // MARK: Mehrere Macs
+
+    /// Dieser Mac zuerst. Die Reihenfolge bestimmt die Farbe, daher gilt sie überall.
+    private var macs: [String] { [CloudSync.ownName] + store.otherDevices.map(\.name) }
+
+    /// Ein gewählter Mac kann inzwischen aus dem Abgleich verschwunden sein.
+    private var shownMac: String? { state.mac.flatMap { macs.count > 1 && macs.contains($0) ? $0 : nil } }
+
+    private var longTerm: LongTerm? { store.longTerm.map { data in shownMac.map(data.only) ?? data } }
+
+    private func shade(_ mac: String) -> Color { color.opacity([1, 0.55, 0.3][min(macs.firstIndex(of: mac) ?? 0, 2)]) }
+
+    private var macPicker: some View {
+        Picker("Mac", selection: Binding(get: { shownMac }, set: { state.mac = $0 })) {
+            Text(tr("Alle Macs", "All Macs")).tag(String?.none)
+            ForEach(macs, id: \.self) { Text($0).tag(String?.some($0)) }
+        }
+        .pickerStyle(.menu)
+        .labelsHidden()
+        .fixedSize()
+    }
+
+    /// Macs, nach denen Balken aufgeteilt werden.
+    private var stackedMacs: [String] { shownMac.map { [$0] } ?? macs }
+
+    private struct StackPart: Identifiable {
+        let mac: String
+        let tokens: Int
+        var id: String { mac }
+    }
+
+    private func stack(_ tokens: (String) -> Int) -> [StackPart] {
+        stackedMacs.map { StackPart(mac: $0, tokens: tokens($0)) }.filter { $0.tokens > 0 }
+    }
+
+    /// Zerlegt eine Rangliste nach Macs.
+    private func split(_ ranking: (String) -> [NamedTokens]) -> [String: [StackPart]] {
+        guard stackedMacs.count > 1 else { return [:] }
+        var result: [String: [StackPart]] = [:]
+        for mac in stackedMacs {
+            for item in ranking(mac) where item.tokens > 0 { result[item.name, default: []].append(.init(mac: mac, tokens: item.tokens)) }
+        }
+        return result
     }
 
     // MARK: Verlauf der Sitzung
@@ -547,6 +708,9 @@ struct StatisticsView: View {
         let days = statistics.days(range)
         let models = statistics.models(range)
         let total = days.reduce(0) { $0 + $1.tokens }
+        let byMac = Dictionary(stackedMacs.map { mac in
+            (mac, Dictionary(statistics.only(mac).days(range).map { ($0.day, $0.tokens) }) { $1 })
+        }) { $1 }
         let selected = state.selectedDay.flatMap { date in
             days.first { $0.day == Calendar.current.startOfDay(for: date) }
         }
@@ -560,10 +724,13 @@ struct StatisticsView: View {
             "\($0.day.formatted(Date.FormatStyle(locale: appLocale).weekday(.abbreviated).day().month(.abbreviated))): \(compact($0.tokens))"
         })
         Chart(days) { day in
-            BarMark(x: .value(tr("Tag", "Day"), day.day, unit: .day), y: .value("Tokens", day.tokens),
-                    width: .fixed(range == 7 ? 22 : range == 14 ? 13 : 6))
-                .clipShape(UnevenRoundedRectangle(topLeadingRadius: 3, topTrailingRadius: 3))
-                .foregroundStyle(color.opacity(selected == nil || selected == day ? 1 : 0.4))
+            let parts = stack { byMac[$0]?[day.day] ?? 0 }
+            ForEach(parts) { part in
+                BarMark(x: .value(tr("Tag", "Day"), day.day, unit: .day), y: .value("Tokens", part.tokens),
+                        width: .fixed(range == 7 ? 22 : range == 14 ? 13 : 6))
+                    .clipShape(barShape(isTop: part.mac == parts.last?.mac))
+                    .foregroundStyle(shade(part.mac).opacity(selected == nil || selected == day ? 1 : 0.4))
+            }
         }
         .chartYAxis {
             AxisMarks(values: .automatic(desiredCount: 3)) { value in
@@ -581,19 +748,20 @@ struct StatisticsView: View {
         .chartXSelection(value: $state.selectedDay)
         .frame(height: 110)
 
-        breakdown(models: models, devices: statistics.devices(range), value: statistics.cost(range),
+        breakdown(models: models, split: split { statistics.only($0).models(range) }, devices: statistics.devices(range), value: statistics.cost(range),
                   period: tr("\(range) Tage", "\(range) days"))
     }
 
     @ViewBuilder
-    private func breakdown(models: [NamedTokens], devices: [NamedTokens], value: Double, period: String) -> some View {
+    private func breakdown(models: [NamedTokens], split: [String: [StackPart]], devices: [NamedTokens], value: Double, period: String) -> some View {
         if !models.isEmpty {
             header(tr("Nach Modell", "By model"), detail: nil)
-            ranking(models, limit: 5, nameWidth: 84)
+            ranking(models, split, limit: 5, nameWidth: 84)
         }
-        if !store.otherDevices.isEmpty {
+        if stackedMacs.count > 1 {
             header(tr("Nach Mac", "By Mac"), detail: nil)
-            ranking(devices, limit: 5, nameWidth: 120)
+            // Zugleich die Legende für die geteilten Balken.
+            ranking(devices, Dictionary(devices.map { ($0.name, [StackPart(mac: $0.name, tokens: $0.tokens)]) }) { $1 }, limit: 5, nameWidth: 120)
         }
         VStack(alignment: .leading, spacing: 2) {
             HStack {
@@ -615,10 +783,13 @@ struct StatisticsView: View {
 
     @ViewBuilder
     private var months: some View {
-        if let longTerm = store.longTerm {
+        if let longTerm {
             let months = longTerm.months()
             let current = months[months.count - 1]
             let selected = months.first { $0.shortName == state.selectedMonth }
+            let byMac = Dictionary(stackedMacs.map { mac in
+                (mac, Dictionary(longTerm.only(mac).months().map { ($0.month, $0.tokens) }) { $1 })
+            }) { $1 }
             rangePicker
             HStack(alignment: .top) {
                 tile(current.name, compact(current.tokens))
@@ -629,10 +800,14 @@ struct StatisticsView: View {
                 "\($0.name): \(compact($0.tokens)), ≈ \(dollars($0.cost))"
             })
             Chart(months) { month in
-                BarMark(x: .value(tr("Monat", "Month"), month.shortName), y: .value("Tokens", month.tokens),
-                        width: .fixed(months.count > 7 ? 14 : 22))
-                    .clipShape(UnevenRoundedRectangle(topLeadingRadius: 3, topTrailingRadius: 3))
-                    .foregroundStyle(color.opacity(selected == nil || selected == month ? 1 : 0.4))
+                let parts = stack { byMac[$0]?[month.month] ?? 0 }
+                // Auch leere Monate brauchen ihren Platz auf der Achse.
+                ForEach(parts.isEmpty ? [StackPart(mac: macs[0], tokens: 0)] : parts) { part in
+                    BarMark(x: .value(tr("Monat", "Month"), month.shortName), y: .value("Tokens", part.tokens),
+                            width: .fixed(months.count > 7 ? 14 : 22))
+                        .clipShape(barShape(isTop: part.mac == parts.last?.mac))
+                        .foregroundStyle(shade(part.mac).opacity(selected == nil || selected == month ? 1 : 0.4))
+                }
             }
             .chartYAxis {
                 AxisMarks(values: .automatic(desiredCount: 3)) { value in
@@ -649,7 +824,7 @@ struct StatisticsView: View {
             if let note = longTerm.coverageNote() {
                 Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            breakdown(models: longTerm.ranking(by: \.model), devices: longTerm.ranking(by: \.device),
+            breakdown(models: longTerm.ranking(by: \.model), split: split { longTerm.only($0).ranking(by: \.model) }, devices: longTerm.ranking(by: \.device),
                       value: current.cost, period: current.name)
         }
     }
@@ -665,18 +840,22 @@ struct StatisticsView: View {
         .labelsHidden()
     }
 
+    private func barShape(isTop: Bool) -> UnevenRoundedRectangle {
+        UnevenRoundedRectangle(topLeadingRadius: isTop ? 3 : 0, topTrailingRadius: isTop ? 3 : 0)
+    }
+
     private var tokenNote: some View {
-        let count = store.otherDevices.count + 1
-        return Text(count == 1
+        let count = macs.count
+        return Text(shownMac.map { tr("Nur Claude Code auf „\($0)“, ohne Cache-Lesezugriffe.", "Claude Code on “\($0)” only, tokens without cache reads.") } ?? (count == 1
             ? tr("Nur Claude Code auf diesem Mac, ohne Cache-Lesezugriffe.", "Claude Code on this Mac only, tokens without cache reads.")
-            : tr("Nur Claude Code auf deinen \(count) Macs, ohne Cache-Lesezugriffe.", "Claude Code on your \(count) Macs only, tokens without cache reads."))
+            : tr("Nur Claude Code auf deinen \(count) Macs, ohne Cache-Lesezugriffe.", "Claude Code on your \(count) Macs only, tokens without cache reads.")))
             .font(.caption).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func ranking(_ items: [NamedTokens], limit: Int, nameWidth: CGFloat) -> some View {
+    private func ranking(_ items: [NamedTokens], _ split: [String: [StackPart]] = [:], limit: Int, nameWidth: CGFloat) -> some View {
         VStack(spacing: 7) {
-            ForEach(items.prefix(limit)) { rankingRow($0, max: items[0].tokens, nameWidth: nameWidth) }
+            ForEach(items.prefix(limit)) { rankingRow($0, split[$0.name] ?? [], max: items[0].tokens, nameWidth: nameWidth) }
             if items.count > limit {
                 let rest = items.dropFirst(limit).reduce(0) { $0 + $1.tokens }
                 rankingRow(NamedTokens(name: tr("Weitere (\(items.count - limit))", "Others (\(items.count - limit))"), tokens: rest),
@@ -689,13 +868,18 @@ struct StatisticsView: View {
 
     @ViewBuilder
     private func projects(_ statistics: TokenStatistics) -> some View {
-        let projects = range == 0 ? store.longTerm?.ranking(by: \.project) ?? [] : statistics.projects(range)
+        let projects = range == 0 ? longTerm?.ranking(by: \.project) ?? [] : statistics.projects(range)
+        let parts = split { mac in range == 0 ? longTerm?.only(mac).ranking(by: \.project) ?? [] : statistics.only(mac).projects(range) }
         rangePicker
         header(tr("Tokens pro Projekt", "Tokens per project"), detail: range == 0 ? tr("12 Monate", "12 months") : nil)
         if projects.isEmpty {
             Text(tr("In diesem Zeitraum gab es keine Nutzung.", "No usage in this period.")).font(.caption).foregroundStyle(.secondary)
         } else {
-            ranking(projects.map { NamedTokens(name: projectTitle($0.name), tokens: $0.tokens) }, limit: 8, nameWidth: 120)
+            ranking(projects.map { NamedTokens(name: projectTitle($0.name), tokens: $0.tokens) },
+                    Dictionary(parts.map { (projectTitle($0.key), $0.value) }) { $0 + $1 }, limit: 8, nameWidth: 120)
+            if stackedMacs.count > 1 {
+                HStack(spacing: 12) { ForEach(stackedMacs, id: \.self) { legend(shade($0), $0).lineLimit(1) } }
+            }
         }
         tokenNote
     }
@@ -778,10 +962,14 @@ struct StatisticsView: View {
             let start = Calendar.current.date(byAdding: .day, value: -6, to: today) ?? today
             let rows = [(tr("Heute", "Today"), estimate.share(from: today)), (tr("7 Tage", "7 days"), estimate.share(from: start))]
             if rows.contains(where: { $0.1 != nil }) {
-                ForEach(rows, id: \.0) { originRow($0.0, $0.1) }
-                HStack(spacing: 12) {
-                    legend(color, localLabel)
-                    legend(Self.externalColor, tr("claude.ai und andere Geräte", "claude.ai and other devices"))
+                if store.otherDevices.isEmpty {
+                    ForEach(rows, id: \.0) { originRow($0.0, $0.1) }
+                    HStack(spacing: 12) {
+                        legend(color, tr("Claude Code hier", "Claude Code here"))
+                        legend(Self.externalColor, tr("claude.ai und andere Geräte", "claude.ai and other devices"))
+                    }
+                } else {
+                    originByMac(rows)
                 }
                 if let since = estimate.since, since > start {
                     let day = since.formatted(Date.FormatStyle(locale: appLocale).day().month(.wide))
@@ -798,7 +986,57 @@ struct StatisticsView: View {
         }
     }
 
-    private var localLabel: String { store.otherDevices.isEmpty ? tr("Claude Code hier", "Claude Code here") : "Claude Code" }
+    /// Mehrere Macs: Balken mit einem Abschnitt je Mac, darunter eine Tabelle, die zugleich Legende ist.
+    @ViewBuilder
+    private func originByMac(_ rows: [(String, UsageEstimate.Share?)]) -> some View {
+        let macs = [CloudSync.ownName] + store.otherDevices.filter { !store.otherAccounts.contains($0.id) }.map(\.name)
+        ForEach(rows, id: \.0) { title, share in
+            HStack(spacing: 8) {
+                Text(title).lineLimit(1).fixedSize().frame(width: 64, alignment: .leading)
+                if let share {
+                    GeometryReader { geometry in
+                        HStack(spacing: 0) {
+                            ForEach(macs.indices, id: \.self) { index in
+                                let width = geometry.size.width * (share.part(macs[index])?.fraction ?? 0)
+                                Rectangle().fill(shade(macs[index])).frame(width: max(width - 2, 0)).padding(.trailing, min(width, 2))
+                            }
+                            Rectangle().fill(Self.externalColor)
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 3))
+                    }
+                    .frame(height: 8)
+                } else {
+                    Text(tr("noch zu wenig Daten", "not enough data yet")).foregroundStyle(.secondary)
+                    Spacer()
+                }
+            }
+            .font(.caption)
+            .accessibilityHidden(true)
+        }
+        let percents = rows.map { $0.1?.percents(macs) }
+        Grid(alignment: .trailing, horizontalSpacing: 10, verticalSpacing: 5) {
+            GridRow {
+                Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                ForEach(rows, id: \.0) { Text($0.0).foregroundStyle(.secondary) }
+            }
+            ForEach(macs.indices, id: \.self) { index in
+                originTableRow(shade(macs[index]), macs[index], percents.map { $0?[index] })
+            }
+            originTableRow(Self.externalColor, tr("claude.ai und andere Geräte", "claude.ai and other devices"), percents.map { $0?.last })
+        }
+        .font(.caption)
+    }
+
+    private func originTableRow(_ color: Color, _ title: String, _ values: [Int?]) -> some View {
+        GridRow {
+            legend(color, title).lineLimit(1).truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .leading).gridColumnAlignment(.leading)
+            ForEach(values.indices, id: \.self) { index in
+                Text(values[index].map { "≈ \(percentText(Double($0)))" } ?? "–").monospacedDigit().fixedSize()
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
 
     private static let externalColor = Color(nsColor: .systemGray)
 
@@ -827,8 +1065,8 @@ struct StatisticsView: View {
         .font(.caption)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(share.map {
-            tr("\(title), geschätzt \(100 - $0.externalPercent) Prozent \(localLabel), \($0.externalPercent) Prozent claude.ai und andere Geräte",
-               "\(title), estimated \(100 - $0.externalPercent) percent \(localLabel), \($0.externalPercent) percent claude.ai and other devices")
+            tr("\(title), geschätzt \(100 - $0.externalPercent) Prozent Claude Code hier, \($0.externalPercent) Prozent claude.ai und andere Geräte",
+               "\(title), estimated \(100 - $0.externalPercent) percent Claude Code here, \($0.externalPercent) percent claude.ai and other devices")
         } ?? tr("\(title), noch zu wenig Daten", "\(title), not enough data yet"))
     }
 
@@ -839,10 +1077,25 @@ struct StatisticsView: View {
         }
     }
 
-    private func rankingRow(_ model: NamedTokens, max: Int, nameWidth: CGFloat) -> some View {
+    private func rankingRow(_ model: NamedTokens, _ parts: [StackPart] = [], max: Int, nameWidth: CGFloat) -> some View {
         HStack(spacing: 8) {
             Text(model.name).lineLimit(1).truncationMode(.middle).frame(width: nameWidth, alignment: .leading)
-            Meter(fraction: Double(model.tokens) / Double(Swift.max(max, 1)), color: color)
+            if parts.isEmpty {
+                Meter(fraction: Double(model.tokens) / Double(Swift.max(max, 1)), color: color)
+            } else {
+                GeometryReader { geometry in
+                    HStack(spacing: 0) {
+                        ForEach(parts) { part in
+                            Rectangle().fill(shade(part.mac))
+                                .frame(width: geometry.size.width * Double(part.tokens) / Double(Swift.max(max, 1)))
+                        }
+                    }
+                    .clipShape(Capsule())
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Capsule().fill(Color.primary.opacity(0.12)))
+                }
+                .frame(height: 6)
+            }
             Text(compact(model.tokens)).monospacedDigit().frame(width: 62, alignment: .trailing)
         }
         .font(.caption)
@@ -1015,6 +1268,10 @@ struct SettingsView: View {
                     }
                     .controlSize(.small)
                 }
+                if settings.syncEnabled, !store.otherAccounts.isEmpty {
+                    note(tr("Ein Mac nutzt ein anderes Claude-Konto. Sein Verlauf der Limits wird nicht übernommen.",
+                            "One Mac uses a different Claude account. Its limit history isn’t included."))
+                }
                 if let problem = store.syncError {
                     note(problem, isError: true)
                 } else if settings.syncEnabled {
@@ -1035,17 +1292,20 @@ struct SettingsView: View {
                 check(tr("Internetzeit statt Mac-Uhr verwenden", "Use internet time, not the Mac clock"), $settings.networkTime)
                 if settings.networkTime { note(clockStatus) }
                 check(tr("Einmal am Tag nach Updates suchen", "Check for updates once a day"), $settings.checkUpdates)
-                HStack {
-                    note(updateStatus)
-                    Spacer()
-                    if updater.available != nil {
-                        Link(tr("Laden", "Download"), destination: UpdateCheck.page).font(.caption)
-                    } else {
-                        Button(tr("Jetzt suchen", "Check now")) { updater.check() }
-                            .controlSize(.small)
-                            .disabled(updater.status == .checking)
-                    }
+                if settings.checkUpdates {
+                    check(tr("Updates automatisch installieren", "Install updates automatically"), $settings.autoInstall)
                 }
+                note(updateStatus)
+                HStack {
+                    if updater.available != nil {
+                        InstallButton(updater: updater)
+                    } else {
+                        Button(tr("Jetzt suchen", "Check now")) { updater.check() }.disabled(updater.isBusy)
+                    }
+                    Button(tr("Was ist neu?", "What’s new?")) { state.showsChangelog = true }
+                }
+                .controlSize(.small)
+                if case .installFailed(let reason) = updater.status { UpdateProblem(reason: reason) }
             }
         }
         .onAppear { store.refreshStatistics() }
@@ -1066,7 +1326,7 @@ struct SettingsView: View {
         let version = tr("Version \(UpdateCheck.currentVersion)", "Version \(UpdateCheck.currentVersion)")
         if let new = updater.available { return tr("\(version), neu: \(new)", "\(version), new: \(new)") }
         switch updater.status {
-        case .unknown: return version
+        case .unknown, .downloading, .installing, .installFailed: return version
         case .checking: return tr("\(version), suche …", "\(version), checking …")
         case .upToDate: return tr("\(version) ist aktuell", "\(version) is up to date")
         case .failed: return tr("\(version), GitHub nicht erreichbar", "\(version), could not reach GitHub")

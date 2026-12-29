@@ -33,7 +33,8 @@ enum Autostart {
 
     /// Wurde die App verschoben, zeigt der Eintrag noch auf den alten Ort.
     static func repairPathIfNeeded() {
-        guard isEnabled else { return }
+        // Testläufe mit eigenen Daten dürfen den echten Eintrag nicht auf sich umbiegen.
+        guard isEnabled, ProcessInfo.processInfo.environment["CLAUDE_USAGE_DATA"] == nil else { return }
         let stored = NSDictionary(contentsOf: plistURL)?["ProgramArguments"] as? [String]
         if stored != arguments { try? set(true) }
     }

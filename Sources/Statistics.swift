@@ -11,9 +11,66 @@ struct HistoryPoint: Codable, Equatable {
     let week: Double?
     /// Fehlt bei Messwerten aus älteren Versionen.
     var sessionReset: Date?
+    /// Daran erkennt die App, ob zwei Macs dasselbe Konto nutzen. Fehlt vor Version 1.9.
+    var weekReset: Date?
 }
 
 extension [HistoryPoint] {
+    /// Für andere Macs reichen die Stellen, an denen sich etwas ändert, und dazwischen alle 15 Minuten ein Punkt.
+    func forSharing() -> [HistoryPoint] {
+        var result: [HistoryPoint] = []
+        var lastReset: Date?
+        for index in indices {
+            let point = self[index]
+            func differs(_ other: HistoryPoint) -> Bool { other.session != point.session || other.week != point.week }
+            let isEdge = index == startIndex || index == endIndex - 1 || differs(self[index - 1]) || differs(self[index + 1])
+            guard isEdge || point.date.timeIntervalSince(result.last?.date ?? .distantPast) >= 15 * 60 else { continue }
+            var kept = point
+            if kept.weekReset == lastReset { kept.weekReset = nil } else { lastReset = kept.weekReset ?? lastReset }
+            result.append(kept)
+        }
+        return result
+    }
+
+    /// Der Wochen-Reset liegt je Konto immer zur selben Zeit in der Woche.
+    private static func isSameWeek(_ a: Date, _ b: Date) -> Bool {
+        let week = 7 * 86_400.0, distance = abs(a.timeIntervalSince(b)).truncatingRemainder(dividingBy: week)
+        return Swift.min(distance, week - distance) <= 120
+    }
+
+    /// nil, wenn der Wochen-Reset auf einer Seite noch unbekannt ist. Es zählt der letzte bekannte, denn das Konto kann wechseln.
+    func isSameAccount(as other: [HistoryPoint]) -> Bool? {
+        guard let own = last(where: { $0.weekReset != nil })?.weekReset,
+              let theirs = other.last(where: { $0.weekReset != nil })?.weekReset else { return nil }
+        return Self.isSameWeek(own, theirs)
+    }
+
+    /// Nur die Messwerte seit dem letzten Kontowechsel.
+    var currentAccount: [HistoryPoint] {
+        guard let current = last(where: { $0.weekReset != nil })?.weekReset,
+              let change = lastIndex(where: { $0.weekReset.map { !Self.isSameWeek($0, current) } ?? false }) else { return self }
+        return Array(self[(change + 1)...])
+    }
+
+    /// Füllt Lücken mit Messwerten anderer Macs. Wo eigene Werte liegen, gelten nur diese,
+    /// sonst entstünden durch winzige Zeitunterschiede scheinbare Rückgänge.
+    func filled(with others: [[HistoryPoint]], now: Date) -> [HistoryPoint] {
+        var result = self
+        for other in others where !other.isEmpty {
+            var next = 0
+            var added: [HistoryPoint] = []
+            for point in other.sorted(by: { $0.date < $1.date })
+            where now.timeIntervalSince(point.date) < History.maxAge && point.date <= now.addingTimeInterval(60) {
+                while next < result.count, result[next].date < point.date { next += 1 }
+                let before = next > 0 ? point.date.timeIntervalSince(result[next - 1].date) : .infinity
+                let after = next < result.count ? result[next].date.timeIntervalSince(point.date) : .infinity
+                if Swift.min(before, after) >= 10 * 60 { added.append(point) }
+            }
+            if !added.isEmpty { result = (result + added).sorted { $0.date < $1.date } }
+        }
+        return result
+    }
+
     /// Ab wann der Wochenverbrauch zählt: normalerweise seit Wochenbeginn. Anthropic setzt Limits aber manchmal
     /// außer der Reihe zurück, ohne die Reset-Zeit zu ändern. Dann gilt der letzte Messwert vor dem Sprung nach unten.
     func weekStart(reset: Date) -> Date {
@@ -26,7 +83,8 @@ extension [HistoryPoint] {
 
 /// Merkt sich die abgefragten Prozentwerte, denn Claude liefert nur den aktuellen Stand.
 enum History {
-    private static let maxAge: TimeInterval = 30 * 86_400
+    static let maxAge: TimeInterval = 30 * 86_400
+    private static let queue = DispatchQueue(label: "verlauf", qos: .utility)
 
     private static var file: URL { UsageClient.dataDirectory().appendingPathComponent("verlauf.json") }
 
@@ -37,11 +95,13 @@ enum History {
 
     static func append(_ snapshot: UsageSnapshot, to points: [HistoryPoint]) -> [HistoryPoint] {
         guard let session = snapshot.session else { return points }
-        let week = snapshot.windows.first { $0.id == "seven_day" }?.percent
+        let week = snapshot.windows.first { $0.id == "seven_day" }
         var result = points.filter { snapshot.fetchedAt.timeIntervalSince($0.date) < maxAge }
-        result.append(HistoryPoint(date: snapshot.fetchedAt, session: session.percent, week: week,
-                                   sessionReset: session.resetsAt))
-        if let data = try? JSONEncoder().encode(result) { try? data.write(to: file, options: .atomic) }
+        result.append(HistoryPoint(date: snapshot.fetchedAt, session: session.percent, week: week?.percent,
+                                   sessionReset: session.resetsAt, weekReset: week?.resetsAt))
+        // Nach 30 Tagen sind das einige Megabyte, das soll die Oberfläche nicht aufhalten.
+        let target = file
+        queue.async { if let data = try? JSONEncoder().encode(result) { try? data.write(to: target, options: .atomic) } }
         return result
     }
 }
@@ -143,6 +203,10 @@ struct TokenStatistics: Equatable {
 
     let entries: [Entry]
     let scannedAt: Date
+
+    func only(_ device: String) -> TokenStatistics {
+        TokenStatistics(entries: entries.filter { $0.device == device }, scannedAt: scannedAt)
+    }
 
     func days(_ count: Int, now: Date = NetworkClock.now) -> [DayTokens] {
         let calendar = Calendar.current

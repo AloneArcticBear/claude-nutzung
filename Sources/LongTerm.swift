@@ -143,6 +143,15 @@ struct LongTerm: Equatable {
     /// Ab diesem Tag sind die Daten aller Macs vollständig.
     let completeSince: Date
 
+    private init(rows: [Row], completeSince: Date) {
+        self.rows = rows
+        self.completeSince = completeSince
+    }
+
+    func only(_ device: String) -> LongTerm {
+        LongTerm(rows: rows.filter { $0.device == device }, completeSince: completeSince)
+    }
+
     /// Die letzten 30 Tage anderer Macs kommen aus den einzelnen Antworten, weil Doppeltes dort
     /// sicher erkannt wird. Davor zählen ihre Tagessummen, völlig gleiche Zeilen nur einmal.
     init(own archive: Archive, others: [CloudSync.File], entries: [TokenStatistics.Entry], now: Date) {

@@ -14,6 +14,7 @@ enum Main {
         if args.contains("--stats") { exit(stats()) }
         if args.contains("--notify") { exit(notify()) }
         if args.contains("--update") { exit(update()) }
+        if args.contains("--install-update") { exit(installUpdate()) }
         if args.contains("--time") { exit(time()) }
         if let index = args.firstIndex(of: "--autostart") {
             exit(autostart(args.count > index + 1 ? args[index + 1] : "status"))
@@ -85,7 +86,7 @@ enum Main {
         var text = ""
         Task.detached {
             do {
-                let version = try await UpdateCheck.latestVersion()
+                let version = try await UpdateCheck.fetchReleases()[0].version
                 let isNewer = UpdateCheck.isNewer(version, than: UpdateCheck.currentVersion)
                 text = "Installiert: \(UpdateCheck.currentVersion), neueste: \(version)\(isNewer ? " (neuer)" : "")"
             } catch { text = "Fehler: \(error.localizedDescription)" }
@@ -93,6 +94,24 @@ enum Main {
         }
         done.wait()
         print(text)
+        return 0
+    }
+
+    /// Diagnose: sucht einmal nach einer neueren Version und installiert sie.
+    @MainActor
+    private static func installUpdate() -> Int32 {
+        let updater = Updater(settings: Settings()), old = UpdateCheck.currentVersion
+        updater.finish = {
+            print("Aktualisiert: \(old) → \($0)")
+            exit(0)
+        }
+        updater.install()
+        while updater.isBusy { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+        if case .installFailed(let problem) = updater.status {
+            print("Fehler: \(problem)")
+            return 1
+        }
+        print("Installiert: \(old), keine neuere Version")
         return 0
     }
 
@@ -143,6 +162,7 @@ enum Main {
         if let page = UserDefaults.standard.string(forKey: "previewPage").flatMap(StatisticsPage.init) { state.page = page }
         if let page = UserDefaults.standard.string(forKey: "previewPage").flatMap(SettingsPage.init) { state.settingsPage = page }
         state.showsIdeas = UserDefaults.standard.bool(forKey: "previewIdeas")
+        state.showsChangelog = UserDefaults.standard.bool(forKey: "previewChangelog")
         state.editedIdea = UserDefaults.standard.object(forKey: "previewEdit") == nil ? nil : UserDefaults.standard.integer(forKey: "previewEdit")
         let view = NSHostingView(rootView: UsageView(
             store: store, settings: settings, notifier: Notifier(settings: settings), updater: Updater(settings: settings), state: state)
@@ -209,6 +229,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settings.$shortcut.removeDuplicates().sink { [weak self] shortcut in
             MainActor.assumeIsolated { self?.viewState.shortcutFailed = !HotKey.shared.register(shortcut) }
         }.store(in: &observers)
+        Installer.cleanUp()
+        updater.canRestart = { [weak self] in
+            guard let self else { return false }
+            return !popover.isShown && NSApp.modalWindow == nil && !store.isLoggingIn
+        }
         viewState.exportCSV = { [weak self] in self?.exportCSV() }
         viewState.chooseSyncFolder = { [weak self] in self?.chooseSyncFolder() }
 

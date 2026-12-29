@@ -29,12 +29,16 @@ enum LogicTests {
         longTerm()
         weeklyReview()
         updates()
+        releases()
+        releaseNotes()
+        installer()
         english()
         leftover()
         sessionLine()
         internetTime()
         wrongClock()
         syncFolders()
+        sharedHistory()
         grantedReset()
         languages()
         MainActor.assumeIsolated { languageChoice(); ownIdeas() }
@@ -224,11 +228,155 @@ enum LogicTests {
     static func updates() {
         check(UpdateCheck.isNewer("1.10", than: "1.9") && UpdateCheck.isNewer("2.0", than: "1.99.9") && UpdateCheck.isNewer("1.3.1", than: "1.3"), "neuere Version erkannt")
         check(!UpdateCheck.isNewer("1.3", than: "1.3") && !UpdateCheck.isNewer("1.3.0", than: "1.3") && !UpdateCheck.isNewer("1.2", than: "1.3"), "gleiche und ältere nicht")
-        check(UpdateCheck.version(in: Data(#"{"tag_name":"v1.4"}"#.utf8)) == "1.4", "Version aus GitHub-Antwort")
-        check(UpdateCheck.version(in: Data(#"{"tag_name":"v1.4 <b>"}"#.utf8)) == nil && UpdateCheck.version(in: Data("x".utf8)) == nil, "ungültige Antwort verworfen")
+        check(UpdateCheck.version(of: "v1.4") == "1.4" && UpdateCheck.version(of: "v1.4 <b>") == nil && UpdateCheck.version(of: "beta") == nil, "Version aus dem Namen auf GitHub")
         let usage: [String: Any] = ["input_tokens": 50_000, "output_tokens": 15_000]
         check(abs(UsageWeight.cost(model: "claude-opus-5-6", usage: usage) - 0.5) < 1e-9, "Preis: Rechenbeispiel aus der Anthropic-Doku")
         check(abs(UsageWeight.cost(model: "claude-opus-4-1-20250805", usage: usage) - 1.875) < 1e-9, "Preis: Opus 4.1")
+    }
+
+    static func releases() {
+        let hash = String(repeating: "aB", count: 32)
+        let github = "https://github.com/AloneArcticBear/claude-nutzung/releases/download/v1/Claude-Nutzung.zip"
+        func raw(_ tag: String, _ more: [String: Any] = [:], url: String = github, name: String = "Claude-Nutzung.zip") -> [String: Any] {
+            let asset: [String: Any] = ["name": name, "size": 5, "digest": "sha256:\(hash)", "browser_download_url": url]
+            return ["tag_name": tag, "body": "Text", "published_at": "2026-12-29T10:19:32Z", "assets": [asset]].merging(more) { $1 }
+        }
+        func parse(_ list: [[String: Any]], testing: Bool = false) -> [Release] {
+            UpdateCheck.releases(in: try! JSONSerialization.data(withJSONObject: list), testing: testing)
+        }
+        let list = parse([raw("v1.9"), raw("v1.10"), raw("v3.0", ["draft": true]), raw("v2.0", ["prerelease": true]), raw("v2.0-beta"), raw("v1.9.1"), raw("1.9")])
+        check(list.map(\.version) == ["1.10", "1.9.1", "1.9"], "Versionen: höchste zuerst, ohne Entwürfe, Vorabversionen und doppelte")
+        check(list[0].sha256 == hash.lowercased() && list[0].size == 5 && list[0].date != nil && list[0].download?.absoluteString == github, "Versionen: Datei, Größe, Prüfsumme und Datum")
+        check((try? JSONDecoder().decode([Release].self, from: JSONEncoder().encode(list))) == list, "Versionen überstehen das Speichern")
+        check(UpdateCheck.releases(in: Data("x".utf8)).isEmpty && UpdateCheck.releases(in: Data(#"{"message":"rate limit"}"#.utf8)).isEmpty, "ungültige Antwort verworfen")
+        check(parse([raw("v1", ["assets": [Any]()])])[0].download == nil && parse([raw("v1", name: "Quelle.zip")])[0].download == nil, "ohne passende Datei kein Download")
+        check([nil, hash, "md5:\(hash)", "sha256:abc", "sha256:\(hash)0"].allSatisfy { UpdateCheck.checksum($0) == nil }, "ungültige Prüfsummen verworfen")
+
+        func allowed(_ text: String, redirected: Bool = false, testing: Bool = false) -> Bool {
+            UpdateCheck.isAllowed(URL(string: text)!, redirected: redirected, testing: testing)
+        }
+        check(allowed(github) && allowed("https://release-assets.githubusercontent.com/x", redirected: true), "Download von GitHub erlaubt")
+        check(["http://github.com/x", "https://github.com.example.org/x", "https://github.com@example.org/x", "https://example.org/github.com",
+               "https://release-assets.githubusercontent.com/x", "file:///tmp/x.zip", "http://127.0.0.1:8000/x"].allSatisfy { !allowed($0) }, "andere Adressen nicht")
+        check(!allowed("https://evilgithubusercontent.com/x", redirected: true) && !allowed("http://x.githubusercontent.com/", redirected: true), "... auch nicht per Weiterleitung")
+        check(allowed("file:///tmp/x.zip", testing: true) && allowed("http://127.0.0.1:8000/x", testing: true) && !allowed("http://example.org/x", testing: true), "... Dateien und eigener Mac nur bei Tests")
+        check(parse([raw("v1", url: "file:///tmp/x.zip")])[0].download == nil && parse([raw("v1", url: "file:///tmp/x.zip")], testing: true)[0].download != nil, "... schon beim Lesen der Antwort")
+        check(Updater.isDue(nil, now: now) && Updater.isDue(after(-1440), now: now) && !Updater.isDue(after(-1439), now: now) && Updater.isDue(after(5), now: now), "höchstens einmal am Tag")
+    }
+
+    static func releaseNotes() {
+        func notes(_ text: String, _ german: Bool) -> String {
+            Release(version: "1", notes: text, date: nil, download: nil, size: 0, sha256: nil).notes(german: german)
+        }
+        let both = """
+        **English below**
+
+        ## Neu
+        - **Abgleich:** über jeden Ordner
+
+        ## Behoben
+        - Fehler
+
+        **Installieren oder aktualisieren:** `Claude-Nutzung.zip` laden und **Dennoch öffnen** klicken.
+
+        ---
+
+        ## New
+        - **Sync:** through any folder
+
+        ## Fixed
+        - Bug
+
+        **Install or update:** download `Claude-Nutzung.zip`.
+
+        Requires macOS 14 or later.
+        """
+        let german = "## Neu\n- **Abgleich:** über jeden Ordner\n\n## Behoben\n- Fehler"
+        let english = "## New\n- **Sync:** through any folder\n\n## Fixed\n- Bug"
+        check(notes(both, true) == german && notes(both, false) == english, "Neuerungen: je Sprache, ohne Installationshinweis")
+        check(notes(both.replacingOccurrences(of: "\n", with: "\r\n"), true) == german, "... auch mit Windows-Zeilenenden")
+        check(notes(both.replacingOccurrences(of: "---\n", with: ""), false) == english, "... auch ohne Trennlinie")
+        let old = "**Neu**\n- Statistik\n\n**Installieren oder aktualisieren**\n1. Laden\n\n**Voraussetzungen:** macOS 14"
+        check(notes(old, true) == "**Neu**\n- Statistik" && notes(old, false) == notes(old, true), "... nur Deutsch: für beide Sprachen")
+        check(notes("Kleine Korrektur", false) == "Kleine Korrektur" && notes("**Install or update:** x", true) == "**Install or update:** x" && notes("", true) == "", "... nie leer, wenn es Text gibt")
+        check(notes("Installiert jetzt schneller\n\n## Neu\n- a", true).hasPrefix("Installiert"), "... normaler Text bleibt")
+    }
+
+    static func installer() {
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appendingPathComponent("claude-nutzung-test-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: folder) }
+        func failure(_ work: () throws -> Void) -> InstallError? {
+            do { try work(); return nil } catch { return error as? InstallError ?? .notReplaced("\(error)") }
+        }
+        let data = Data("abc".utf8), hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        func release(_ size: Int, _ hash: String?) -> Release {
+            Release(version: "2.0", notes: "", date: nil, download: nil, size: size, sha256: hash)
+        }
+        check(failure { try Installer.check(data, against: release(3, hash)) } == nil, "Installation: Prüfsumme stimmt")
+        check(failure { try Installer.check(data, against: release(3, String(hash.reversed()))) } == .damaged
+              && failure { try Installer.check(data, against: release(4, hash)) } == .damaged
+              && failure { try Installer.check(data, against: release(3, nil)) } == .noDownload, "... falsch, falsche Größe oder keine")
+
+        func sign(_ app: URL) {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+            process.arguments = ["--force", "--sign", "-", app.path]
+            process.standardError = FileHandle.nullDevice
+            try! process.run()
+            process.waitUntilExit()
+        }
+        /// Eine kleine App mit dem Testprogramm darin.
+        func makeApp(_ name: String, version: String = "2.0", id: String = "test.app", system: String = "14.0", prepare: (URL) throws -> Void = { _ in }) -> URL {
+            let app = folder.appendingPathComponent(name), binary = app.appendingPathComponent("Contents/MacOS")
+            try! fm.createDirectory(at: binary, withIntermediateDirectories: true)
+            try! fm.copyItem(at: URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath(), to: binary.appendingPathComponent("Test"))
+            let info = ["CFBundleIdentifier": id, "CFBundleShortVersionString": version, "CFBundleExecutable": "Test", "CFBundlePackageType": "APPL", "LSMinimumSystemVersion": system]
+            try! PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0).write(to: app.appendingPathComponent("Contents/Info.plist"))
+            try! prepare(app)
+            sign(app)
+            return app
+        }
+        func verify(_ app: URL, current: String = "1.0") -> InstallError? {
+            failure { try Installer.verify(app, version: "2.0", current: current, bundleID: "test.app") }
+        }
+        let good = makeApp("gut.app")
+        check(verify(good) == nil, "Installation: richtige App angenommen")
+        check(verify(good, current: "2.0") == .notNewer && verify(good, current: "2.1") == .notNewer, "... nur wenn sie neuer ist")
+        check(verify(makeApp("id.app", id: "andere.app")) == .wrongContent, "... falsche Kennung abgelehnt")
+        check(verify(makeApp("version.app", version: "2.1")) == .wrongContent, "... falsche Version abgelehnt")
+        check(verify(makeApp("system.app", system: "99.0")) == .unsupported, "... zu neues macOS nötig")
+        let resources = "Contents/Resources"
+        func linked(_ name: String, to destination: String) -> URL {
+            makeApp(name) { app in
+                try fm.createDirectory(at: app.appendingPathComponent(resources), withIntermediateDirectories: true)
+                try Data().write(to: app.appendingPathComponent("\(resources)/datei"))
+                try fm.createSymbolicLink(atPath: app.appendingPathComponent("\(resources)/link").path, withDestinationPath: destination)
+            }
+        }
+        check(verify(linked("absolut.app", to: "/etc/hosts")) == .wrongContent && verify(linked("hinaus.app", to: "../../../gut.app")) == .wrongContent
+              && verify(linked("leer.app", to: "fehlt")) == .wrongContent, "... Verknüpfungen nach außen abgelehnt")
+        check(verify(linked("innen.app", to: "datei")) == nil, "... innerhalb der App erlaubt")
+        let link = folder.appendingPathComponent("link.app")
+        try? fm.createSymbolicLink(at: link, withDestinationURL: good)
+        check(verify(link) == .wrongContent, "... die App selbst darf keine Verknüpfung sein")
+        let changed = makeApp("veraendert.app") { try fm.createDirectory(at: $0.appendingPathComponent(resources), withIntermediateDirectories: true); try Data("a".utf8).write(to: $0.appendingPathComponent("\(resources)/datei")) }
+        try? Data("b".utf8).write(to: changed.appendingPathComponent("\(resources)/datei"))
+        check(verify(changed) == .badSignature, "... nach dem Signieren verändert")
+
+        check(failure { _ = try Installer.target(folder) } == .notAnApp, "Installation: nur als App")
+        check(failure { _ = try Installer.target(makeApp("AppTranslocation/x/d/a.app")) } == .badLocation, "... nicht aus dem Zufallsordner von macOS")
+        let locked = makeApp("fest/a.app"), parent = locked.deletingLastPathComponent().path
+        try? fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: parent)
+        check(failure { _ = try Installer.target(locked) } == .badLocation, "... nicht in einem schreibgeschützten Ordner")
+        try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: parent)
+        check(failure { _ = try Installer.target(good) } == nil, "... sonst schon")
+
+        let old = makeApp("ziel/a.app", version: "1.0")
+        func version() -> String? { NSDictionary(contentsOf: old.appendingPathComponent("Contents/Info.plist"))?["CFBundleShortVersionString"] as? String }
+        check(failure { try Installer.replaceStepwise(old, with: folder.appendingPathComponent("fehlt.app")) } != nil && version() == "1.0", "Installation: nach einem Fehler liegt die alte App wieder da")
+        check(failure { try Installer.replaceStepwise(old, with: good) } == nil && version() == "2.0"
+              && (try? fm.contentsOfDirectory(atPath: old.deletingLastPathComponent().path)) == ["a.app"], "... sonst die neue, ohne Reste")
     }
 
     static func english() {
@@ -310,6 +458,41 @@ enum LogicTests {
         check(Forecast.make(for: week(40, hours: 120), history: asleep, now: now) == Forecast.make(for: week(40, hours: 120), history: [], now: now), "Normaler Wochen-Reset ändert die Prognose nicht")
     }
 
+    static func sharedHistory() {
+        let week = after(3 * 1440)
+        func point(_ minute: Double, _ percent: Double, reset: Date? = nil) -> HistoryPoint {
+            HistoryPoint(date: after(minute), session: percent, week: 10, sessionReset: nil, weekReset: reset)
+        }
+        let long = (0...120).map { point(Double($0) - 200, $0 < 60 ? 20 : 30, reset: week) }
+        let short = long.forSharing()
+        check(short.first?.date == long.first?.date && short.last?.date == long.last?.date && short.count < 15
+                && short.contains(long[59]) == false && short.contains { $0.date == long[59].date } && short.contains { $0.date == long[60].date },
+              "Verlauf teilen: Änderungen und Ränder bleiben, Rest ausgedünnt")
+        check(zip(short, short.dropFirst()).allSatisfy { $1.date.timeIntervalSince($0.date) <= 15 * 60 }, "Verlauf teilen: keine Lücken")
+        check(short.filter { $0.weekReset != nil }.count == 1, "Verlauf teilen: Wochen-Reset nur einmal")
+
+        check([point(0, 1, reset: week)].isSameAccount(as: [point(0, 1, reset: week.addingTimeInterval(-7 * 86_400 + 40))]) == true, "Gleiches Konto trotz anderer Woche")
+        check([point(0, 1, reset: week)].isSameAccount(as: [point(0, 1, reset: week.addingTimeInterval(7200))]) == false, "Anderes Konto erkannt")
+        check([point(0, 1)].isSameAccount(as: [point(0, 1, reset: week)]) == nil, "Konto noch unbekannt")
+
+        let other = week.addingTimeInterval(40_000)
+        let switched = [point(-50, 1, reset: week), point(-40, 2), point(-30, 3, reset: other), point(-20, 4, reset: other)]
+        check(switched.isSameAccount(as: [point(0, 1, reset: week)]) == false && switched.isSameAccount(as: [point(0, 1, reset: other)]) == true,
+              "Kontowechsel: nur das jetzige Konto zählt")
+        check(switched.currentAccount.map(\.session) == [2, 3, 4] && long.currentAccount == long, "Kontowechsel: älteres Konto wird nicht geteilt")
+
+        let own = [point(-300, 50), point(-295, 51), point(-10, 5)]
+        let filled = own.filled(with: [[point(-297, 49), point(-150, 80), point(-140, 81), point(-12, 9), point(30, 99)]], now: now)
+        check(filled.map(\.session) == [50, 51, 80, 81, 5], "Verlauf: nur Lücken gefüllt, nichts aus der Zukunft")
+        check(own.filled(with: [], now: now) == own, "Verlauf: ohne andere Macs unverändert")
+
+        func share(_ a: Double, _ b: Double) -> [Int] {
+            UsageEstimate.Share(external: 1 - a - b, devices: [.init(device: "A", fraction: a), .init(device: "B", fraction: b)]).percents(["A", "B"])
+        }
+        check(share(0.58, 0.33) == [60, 35, 5] || share(0.58, 0.33).reduce(0, +) == 100, "Anteile ergeben zusammen 100")
+        check(share(0.5, 0.25) == [50, 25, 25] && share(1, 0) == [100, 0, 0], "Anteile ohne Rest bleiben")
+    }
+
     static func syncFolders() {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent("claude-nutzung-test-\(UUID().uuidString)")
@@ -317,8 +500,14 @@ enum LogicTests {
         let drive = root.appendingPathComponent("Drive")
         try? fm.createDirectory(at: drive, withIntermediateDirectories: true)
         let inner = drive.appendingPathComponent("Claude Nutzung")
-        check((try? CloudSync.folder(drive.path))?.path == inner.path, "Abgleich: Unterordner im gewählten Ordner")
+        check((try? CloudSync.folder(drive.path)) == nil && !fm.fileExists(atPath: inner.path), "Abgleich: leerer Ordner ohne Laufwerk bleibt unberührt")
         check((try? CloudSync.prepare(drive.path)) != nil && (try? fm.contentsOfDirectory(atPath: inner.path)) == [], "Abgleich: Ordner beschreibbar, nichts bleibt liegen")
+        check((try? CloudSync.folder(drive.path))?.path == inner.path, "Abgleich: Unterordner im gewählten Ordner")
+        let start = Date()
+        check((try? CloudSync.limited(seconds: 0.2) { usleep(700_000) }) == nil && Date().timeIntervalSince(start) < 0.6
+                && (try? CloudSync.limited { 1 }) == nil, "Abgleich: hängendes Laufwerk hält nichts auf")
+        usleep(700_000)
+        check((try? CloudSync.limited { 1 }) == 1, "Abgleich: danach geht es weiter")
         check((try? CloudSync.folder(inner.path))?.path == inner.path, "Abgleich: Unterordner direkt gewählt")
         let missing = root.appendingPathComponent("Weg").path
         check((try? CloudSync.prepare(missing)) == nil && !fm.fileExists(atPath: missing), "Abgleich: fehlendes Laufwerk wird nicht angelegt")

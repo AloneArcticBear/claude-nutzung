@@ -29,17 +29,25 @@ enum CloudSync {
         /// Tagessummen für die Langzeit-Statistik. Fehlt bei Dateien aus Version 1.2.
         var days: [DayRecord]?
         var completeSince: String?
+        /// Verlauf der Limits, damit ihn auch Macs sehen, die zu der Zeit aus waren. Kommt aus einer eigenen, kleinen Datei:
+        /// Er ändert sich viel öfter als der Rest, der sonst jedes Mal mit hochgeladen würde.
+        var history: [HistoryPoint]?
     }
 
     enum SyncError: LocalizedError {
         case noCloudDrive
         case unreachable(String)
         case notWritable
+        case hanging
 
         var errorDescription: String? {
             switch self {
             case .noCloudDrive: return tr("iCloud Drive ist auf diesem Mac nicht eingeschaltet.", "iCloud Drive is not turned on on this Mac.")
-            case .unreachable(let name): return tr("Der Ordner „\(name)“ ist gerade nicht erreichbar.", "The folder “\(name)” can’t be reached right now.")
+            case .unreachable(let name): return tr("Der Ordner „\(name)“ ist gerade nicht erreichbar. Bis dahin siehst du den letzten Stand.",
+                                                   "The folder “\(name)” can’t be reached right now. Until then, you see the last known data.")
+            case .hanging:
+                return tr("Der Ordner für den Abgleich antwortet nicht. Bis dahin siehst du den letzten Stand.",
+                          "The sync folder isn’t responding. Until then, you see the last known data.")
             case .notWritable:
                 return tr("In diesem Ordner kann die App nichts speichern. In Google Drive geht „Meine Ablage“ oder ein Ordner darin.",
                           "The app can’t save anything in this folder. In Google Drive, use “My Drive” or a folder inside it.")
@@ -60,14 +68,21 @@ enum CloudSync {
         return SHA256.hash(data: Data("claude-nutzung:\(uuid)".utf8)).prefix(6).map { String(format: "%02x", $0) }.joined()
     }()
 
-    static var ownName: String {
-        ProcessInfo.processInfo.environment["CLAUDE_USAGE_DEVICE"] ?? Host.current().localizedName ?? tr("Dieser Mac", "This Mac")
-    }
+    /// Bleibt bis zum nächsten Start fest, damit er zu den bereits ausgewerteten Daten passt.
+    static let ownName = ProcessInfo.processInfo.environment["CLAUDE_USAGE_DEVICE"] ?? Host.current().localizedName ?? tr("Dieser Mac", "This Mac")
 
     private static let folderName = "Claude Nutzung"
 
     /// "custom" ist der gewählte Ordner, leer steht für iCloud Drive.
+    /// Der Unterordner entsteht nur beim Auswählen. Fehlt er später, ist das Laufwerk nicht eingebunden: Programme wie
+    /// rclone lassen dann einen leeren, gewöhnlichen Ordner zurück, in den nichts geschrieben werden darf.
     static func folder(_ custom: String) throws -> URL {
+        let folder = try location(custom)
+        if !custom.isEmpty, !FileManager.default.fileExists(atPath: folder.path) { throw SyncError.unreachable(displayName(custom)) }
+        return folder
+    }
+
+    private static func location(_ custom: String) throws -> URL {
         // CLAUDE_USAGE_SYNC ist nur für Tests gedacht und hat immer Vorrang.
         if let override = ProcessInfo.processInfo.environment["CLAUDE_USAGE_SYNC"] { return URL(fileURLWithPath: override) }
         if !custom.isEmpty {
@@ -98,7 +113,7 @@ enum CloudSync {
 
     /// Prüft beim Auswählen, ob die App dort schreiben darf.
     static func prepare(_ custom: String) throws {
-        let folder = try folder(custom)
+        let folder = try location(custom)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let probe = folder.appendingPathComponent(".test-\(ownID)")
@@ -108,19 +123,49 @@ enum CloudSync {
     }
 
     /// Schreibt die eigene Statistik und liefert sie zusammen mit den anderen Macs zurück. Blockiert.
-    static func exchange(_ own: [TokenStatistics.Entry], archive: Archive, in custom: String,
+    static func exchange(_ own: [TokenStatistics.Entry], archive: Archive, history: [HistoryPoint] = [], in custom: String,
                          now: Date = NetworkClock.now) throws -> (entries: [TokenStatistics.Entry], others: [File]) {
         let folder = try folder(custom)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try write(own, archive, to: folder, now: now)
+        try write(history.currentAccount.forSharing(), to: folder)
         let others = read(from: folder)
+        if others != lastKnown() { try? JSONEncoder().encode(others).write(to: lastKnownFile, options: .atomic) }
         return (merge(own, others, now: now), others)
     }
 
+    /// Letzter Stand der anderen Macs, falls der Ordner gerade fehlt.
+    private static var lastKnownFile: URL { UsageClient.dataDirectory().appendingPathComponent("andere-macs.json") }
+
+    static func lastKnown() -> [File] {
+        (try? Data(contentsOf: lastKnownFile)).flatMap { try? JSONDecoder().decode([File].self, from: $0) } ?? []
+    }
+
+    static func forgetOthers() { try? FileManager.default.removeItem(at: lastKnownFile) }
+
+    /// Ein hängendes Netzlaufwerk blockiert jeden Zugriff. Dann geht es nach einer Minute ohne weiter,
+    /// und solange der alte Zugriff noch hängt, kommt kein neuer dazu.
+    static func limited<Value>(seconds: Double = 60, _ work: @escaping () throws -> Value) throws -> Value {
+        guard gate.wait(timeout: .now()) == .success else { throw SyncError.hanging }
+        let done = DispatchSemaphore(value: 0)
+        var result: Result<Value, Error>?
+        Thread.detachNewThread {
+            let value = Result { try work() }
+            gate.signal()
+            result = value
+            done.signal()
+        }
+        guard done.wait(timeout: .now() + seconds) == .success, let result else { throw SyncError.hanging }
+        return try result.get()
+    }
+
+    private static let gate = DispatchSemaphore(value: 1)
+
     /// Entfernt nur die Datei dieses Macs, die anderen bleiben unberührt.
     static func removeOwn(from custom: String) throws {
-        let file = try folder(custom).appendingPathComponent("\(ownID).json")
-        if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
+        let folder = try folder(custom)
+        for file in [folder.appendingPathComponent("\(ownID).json"), historyFile(ownID, in: folder)]
+        where FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
     }
 
     /// Eine Antwort zählt nur einmal, auch wenn die Protokolle auf einen anderen Mac kopiert wurden.
@@ -149,12 +194,28 @@ enum CloudSync {
         try JSONEncoder().encode(file).write(to: url, options: .atomic)
     }
 
+    private static func historyFile(_ id: String, in folder: URL) -> URL { folder.appendingPathComponent("\(id)-verlauf.json") }
+
+    private static func decodeHistory(_ url: URL) -> [HistoryPoint]? {
+        (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode([HistoryPoint].self, from: $0) }
+    }
+
+    /// Unverändertes höchstens einmal pro Stunde neu hochladen.
+    private static func write(_ history: [HistoryPoint], to folder: URL) throws {
+        guard let last = history.last else { return }
+        let url = historyFile(ownID, in: folder)
+        if let old = decodeHistory(url), let oldLast = old.last, oldLast.session == last.session, oldLast.week == last.week,
+           last.date.timeIntervalSince(oldLast.date) < 3600, old.isSameAccount(as: history) == true || history.allSatisfy({ $0.weekReset == nil }) { return }
+        try JSONEncoder().encode(history).write(to: url, options: .atomic)
+    }
+
     private static func read(from folder: URL) -> [File] {
         let fm = FileManager.default
         let urls = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         var names: Set<String> = [ownName]
+        let known = lastKnown()
         return urls.sorted { $0.path < $1.path }.compactMap { url -> File? in
-            guard url.pathExtension == "json", url.deletingPathExtension().lastPathComponent != ownID else { return nil }
+            guard url.pathExtension == "json", !url.lastPathComponent.hasSuffix("-verlauf.json"), url.deletingPathExtension().lastPathComponent != ownID else { return nil }
             // Noch nicht geladene Dateien anfordern und erst beim nächsten Mal lesen.
             // Andere Dienste laden beim Lesen von selbst.
             let isCloud = url.path.contains("/Library/Mobile Documents/")
@@ -162,7 +223,9 @@ enum CloudSync {
             if status != nil, status != .current { try? fm.startDownloadingUbiquitousItem(at: url) }
             if status == .notDownloaded { return nil }
             // Konfliktkopien enthalten dieselbe Geräte-ID, aber einen anderen Dateinamen.
-            guard let file = decode(url), file.device.id == url.deletingPathExtension().lastPathComponent,
+            // Eine halb übertragene Datei ist unlesbar, dann gilt der letzte Stand.
+            let id = url.deletingPathExtension().lastPathComponent
+            guard let file = decode(url) ?? known.first(where: { $0.device.id == id }), file.device.id == url.deletingPathExtension().lastPathComponent,
                   file.device.id != ownID else { return nil }
             var device = file.device
             var number = 2
@@ -171,7 +234,7 @@ enum CloudSync {
                 number += 1
             }
             return File(version: file.version, device: device, records: file.records,
-                        days: file.days, completeSince: file.completeSince)
+                        days: file.days, completeSince: file.completeSince, history: decodeHistory(historyFile(id, in: folder)) ?? known.first { $0.device.id == id }?.history)
         }
     }
 
@@ -233,6 +296,10 @@ struct StatisticsResult {
     let estimate: UsageEstimate
     let others: [CloudSync.Device]
     let syncError: String?
+    /// Verlauf anderer Macs mit demselben Konto.
+    let sharedHistory: [[HistoryPoint]]
+    /// Macs, die mit einem anderen Claude-Konto angemeldet sind.
+    let otherAccounts: Set<String>
 
     /// Blockiert, daher nur im Hintergrund aufrufen.
     static func load(history: [HistoryPoint], sync: Bool, folder: String) -> StatisticsResult {
@@ -245,20 +312,31 @@ struct StatisticsResult {
         var problem: String?
         do {
             if sync {
-                // Erst merken, wenn der Ordner erreichbar war, sonst bliebe ein falscher für immer in der Liste.
-                _ = try CloudSync.folder(folder)
-                SyncFolders.add(folder)
-                (entries, others) = try CloudSync.exchange(own.entries, archive: archive, in: folder, now: own.scannedAt)
+                (entries, others) = try CloudSync.limited {
+                    // Erst merken, wenn der Ordner erreichbar war, sonst bliebe ein falscher für immer in der Liste.
+                    _ = try CloudSync.folder(folder)
+                    SyncFolders.add(folder)
+                    return try CloudSync.exchange(own.entries, archive: archive, history: history, in: folder, now: own.scannedAt)
+                }
+            } else {
+                CloudSync.forgetOthers()
             }
         } catch {
             problem = error.localizedDescription
+            others = CloudSync.lastKnown()
+            entries = CloudSync.merge(own.entries, others, now: own.scannedAt)
         }
         // Nach dem Ausschalten oder einem Wechsel die eigene Datei im alten Ordner löschen.
-        let cleanup = SyncFolders.clean(except: sync ? folder : nil)
+        let cleanup = SyncFolders.load().contains { $0 != (sync ? folder : nil) }
+            ? (try? CloudSync.limited { SyncFolders.clean(except: sync ? folder : nil) }) ?? nil : nil
         if !sync { problem = cleanup }
+        let foreign = Set(others.filter { $0.history.flatMap(history.isSameAccount) == false }.map(\.device.id))
+        let shared = others.filter { $0.history.flatMap(history.isSameAccount) == true }.compactMap(\.history)
         return StatisticsResult(statistics: TokenStatistics(entries: entries, scannedAt: own.scannedAt),
                                 longTerm: LongTerm(own: archive, others: others, entries: entries, now: own.scannedAt),
-                                estimate: UsageEstimate(history: history, entries: entries),
-                                others: others.map(\.device), syncError: problem)
+                                estimate: UsageEstimate(history: history.filled(with: shared, now: own.scannedAt),
+                                                        // Ein anderes Konto belastet dieses Limit nicht.
+                                                        entries: entries.filter { !foreign.contains($0.deviceID) }),
+                                others: others.map(\.device), syncError: problem, sharedHistory: shared, otherAccounts: foreign)
     }
 }

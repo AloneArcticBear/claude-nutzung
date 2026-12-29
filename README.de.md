@@ -20,7 +20,8 @@ Kleine macOS-App für die Menüleiste, die deine Claude-Nutzung anzeigt. Ohne Se
 - Gegenwert: was dieselbe Nutzung über die API etwa gekostet hätte
 - Schätzung, welcher Anteil von claude.ai und anderen Geräten kommt
 - CSV-Export für Numbers oder Excel
-- Auf Wunsch Abgleich der Statistik mit deinen anderen Macs über iCloud Drive, Google Drive, Dropbox oder einen anderen gemeinsamen Ordner
+- Auf Wunsch Abgleich aller Statistiken und des Limit-Verlaufs mit deinen anderen Macs über iCloud Drive, Google Drive, Dropbox oder einen anderen gemeinsamen Ordner, aufgeteilt nach Mac
+- Updates mit einem Klick oder ganz automatisch, mit Änderungsliste in der App
 - Tastenkürzel, das das Fenster von überall öffnet (⌥⌘C, änderbar)
 - Hinweis auf neue Versionen
 - Erinnert daran, bevor übriges Wochenlimit verfällt, empfiehlt, ab wann sich das Aufbrauchen lohnt, und bietet Aufträge für Claude Code an, die du anpassen kannst
@@ -52,9 +53,9 @@ Nötig sind nur die Xcode Command Line Tools (`xcode-select --install`), nicht X
 
 Ohne den Abgleich bleiben alle Statistiken auf dem Mac. Aus den Claude-Code-Protokollen in `~/.claude/projects` wertet die App nur Tokenzahlen, Modell, Zeitpunkt und Projektordner aus, keine Gesprächsinhalte. Verlauf und Tagessummen liegen in `~/Library/Application Support/ClaudeNutzung`.
 
-Der Abgleich ist standardmäßig aus. Eingeschaltet legt jeder Mac eine Datei im Ordner „Claude Nutzung“ in deinem iCloud Drive ab. Stattdessen kannst du jeden Ordner wählen, den ein anderes Programm abgleicht, etwa Google Drive oder Dropbox, oder ein Netzlaufwerk; auf jedem Mac denselben. Die App meldet sich dafür nirgends an. Darin stehen Computername, Zeitpunkte, Modelle, Projektnamen, Tokenzahlen, Gegenwert, Tagessummen und Antwort-IDs, aber keine Gesprächsinhalte. Beim Ausschalten wird die Datei dieses Macs wieder gelöscht.
+Der Abgleich ist standardmäßig aus. Eingeschaltet legt jeder Mac zwei Dateien im Ordner „Claude Nutzung“ in deinem iCloud Drive ab. Stattdessen kannst du jeden Ordner wählen, den ein anderes Programm abgleicht, etwa Google Drive oder Dropbox, oder ein Netzlaufwerk; auf jedem Mac denselben. Die App meldet sich dafür nirgends an. Darin stehen Computername, Zeitpunkte, Modelle, Projektnamen, Tokenzahlen, Gegenwert, Tagessummen, Antwort-IDs und der Verlauf deiner Limits, aber keine Gesprächsinhalte. Beim Ausschalten wird die Datei dieses Macs wieder gelöscht. Ist der Ordner gerade nicht erreichbar, schreibt die App nichts hinein und zeigt den letzten Stand der anderen Macs.
 
-Einmal am Tag fragt die App bei GitHub nach der neuesten Version. Dabei werden keine Nutzungsdaten übertragen; abschalten lässt sich das unter „Optionen → Allgemein“.
+Einmal am Tag fragt die App bei GitHub nach neuen Versionen und ihren Änderungen. Dabei werden keine Nutzungsdaten übertragen; abschalten lässt sich das unter „Optionen → Allgemein“. Installiert wird nur, wenn du auf „Jetzt installieren“ klickst oder dort „Updates automatisch installieren“ einschaltest. Bevor die App sich ersetzt, vergleicht sie den Download mit der Prüfsumme von GitHub.
 
 Die Uhrzeit holt die App stündlich von Apples Zeitserver (`time.apple.com`), damit eine falsch gehende Mac-Uhr Verlauf, Prognosen und Reset-Zeiten nicht verfälscht. Ist er gesperrt, gilt die Zeit aus der Antwort von `www.apple.com`. Auch das lässt sich dort abschalten. Die Zeitzone kommt weiter vom Mac. Claude Code schreibt seine Protokolle mit der Mac-Uhr; ging sie falsch, während die App lief, stellt die App diese Zeitstempel in ihrer Statistik richtig.
 

@@ -11,7 +11,11 @@ final class UsageStore: ObservableObject {
     @Published private(set) var launchAtLogin = Autostart.isEnabled
     @Published private(set) var launchAtLoginError: String?
 
+    /// Eigene Messwerte, Lücken mit denen anderer Macs gefüllt.
     @Published private(set) var history: [HistoryPoint] = []
+    private var ownHistory: [HistoryPoint] = [] { didSet { fillHistory() } }
+    private var sharedHistory: [[HistoryPoint]] = [] { didSet { fillHistory() } }
+    @Published private(set) var otherAccounts: Set<String> = []
     @Published private(set) var statistics: TokenStatistics?
     @Published private(set) var longTerm: LongTerm?
     @Published private(set) var estimate: UsageEstimate?
@@ -47,7 +51,7 @@ final class UsageStore: ObservableObject {
 
     func start() {
         Autostart.repairPathIfNeeded()
-        history = History.load()
+        ownHistory = History.load()
         clockObserver = settings.$networkTime.removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
             Task { @MainActor in
                 self?.nextClockSync = 0
@@ -131,7 +135,7 @@ final class UsageStore: ObservableObject {
         }
         isScanning = true
         Task {
-            let points = history
+            let points = ownHistory
             let sync = settings.syncEnabled, folder = settings.syncFolder
             apply(await Task.detached(priority: .utility) {
                 StatisticsResult.load(history: points, sync: sync, folder: folder)
@@ -151,8 +155,8 @@ final class UsageStore: ObservableObject {
     }
 
     func loadForPreview() {
-        history = History.load()
-        apply(StatisticsResult.load(history: history, sync: settings.syncEnabled, folder: settings.syncFolder))
+        ownHistory = History.load()
+        apply(StatisticsResult.load(history: ownHistory, sync: settings.syncEnabled, folder: settings.syncFolder))
     }
 
     private func apply(_ result: StatisticsResult) {
@@ -161,7 +165,11 @@ final class UsageStore: ObservableObject {
         estimate = result.estimate
         otherDevices = result.others
         syncError = result.syncError
+        otherAccounts = result.otherAccounts
+        if sharedHistory != result.sharedHistory { sharedHistory = result.sharedHistory }
     }
+
+    private func fillHistory() { history = ownHistory.filled(with: sharedHistory, now: NetworkClock.now) }
 
     /// Gleicht auch ab, wenn das Fenster geschlossen bleibt.
     private func startSync() {
@@ -222,7 +230,10 @@ final class UsageStore: ObservableObject {
             switch result {
             case .success(let new):
                 snapshot = new
-                history = History.append(new, to: history)
+                let isNew = !ownHistory.contains { $0.weekReset != nil }
+                ownHistory = History.append(new, to: ownHistory)
+                // Erst jetzt ist das Konto bekannt und der Verlauf kann geteilt werden.
+                if isNew, settings.syncEnabled { refreshStatistics(force: true) }
                 scheduleAfterReset(new)
                 onSnapshot?(new)
                 error = nil

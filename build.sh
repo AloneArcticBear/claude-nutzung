@@ -22,7 +22,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleDevelopmentRegion</key><string>de</string>
   <key>CFBundleLocalizations</key><array><string>de</string><string>en</string><string>es</string><string>fr</string><string>it</string><string>pt-BR</string><string>nl</string><string>pl</string><string>tr</string><string>ja</string></array>
   <key>CFBundleIconFile</key><string>AppIcon</string>
-  <key>CFBundleShortVersionString</key><string>1.8</string>
+  <key>CFBundleShortVersionString</key><string>1.9</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>

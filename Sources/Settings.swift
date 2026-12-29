@@ -237,6 +237,8 @@ final class Settings: ObservableObject {
         }
     }
     @Published var checkUpdates: Bool { didSet { save("checkUpdates", checkUpdates) } }
+    /// Neue Versionen ohne Nachfrage installieren. Wirkt nur zusammen mit checkUpdates.
+    @Published var autoInstall: Bool { didSet { save("autoInstall", autoInstall) } }
     @Published var shortcut: Shortcut { didSet { save("shortcut", shortcut.rawValue) } }
     @Published var language: Language {
         didSet {
@@ -281,6 +283,7 @@ final class Settings: ObservableObject {
         remindSession = flag("remindSession", false)
         ownIdeas = defaults.data(forKey: "ideas").flatMap { try? JSONDecoder().decode([Leftover.Idea].self, from: $0) }
         checkUpdates = flag("checkUpdates", true)
+        autoInstall = flag("autoInstall", false)
         networkTime = flag("networkTime", true)
         shortcut = value("shortcut", .optionCommandC)
         // Bis Version 1.2 gab es nur Deutsch. Wer die App schon nutzt, behält das.
