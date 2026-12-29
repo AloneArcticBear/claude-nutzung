@@ -191,7 +191,6 @@
  "macOS rejected this shortcut.": "macOS heeft deze toetscombinatie geweigerd.",
  "In Finder, ⌥⌘C normally copies the file path. That won’t work while this shortcut is active.": "In de Finder kopieert ⌥⌘C normaal het bestandspad. Dat werkt niet zolang deze toetscombinatie actief is.",
  "Multiple Macs": "Meerdere Macs",
- "Share statistics via iCloud Drive": "Deel statistieken via iCloud Drive",
  "Export statistics": "Exporteer statistieken",
  "Save as CSV …": "Bewaar als CSV…",
  "One row per day, project and model, for Numbers or Excel.": "Eén rij per dag, project en model, voor Numbers of Excel.",
@@ -238,5 +237,13 @@
  "The Mac clock is fast by %1": "De klok van de Mac loopt voor: %1",
  "The Mac clock is slow by %1": "De klok van de Mac loopt achter: %1",
  "%1 left": "nog %1",
- "Full %1": "Vol %1"
+ "Full %1": "Vol %1",
+ "Share statistics with other Macs": "Deel statistieken met andere Macs",
+ "Via: %1": "Via: %1",
+ "Choose folder …": "Kies map…",
+ "Use iCloud Drive": "Gebruik iCloud Drive",
+ "Choose": "Kies",
+ "Choose the same folder on every Mac, for example in Google Drive, Dropbox or on a network drive.": "Kies op elke Mac dezelfde map, bijvoorbeeld in Google Drive, Dropbox of op een netwerkschijf.",
+ "The folder “%1” can’t be reached right now.": "De map ‘%1’ is nu niet bereikbaar.",
+ "The app can’t save anything in this folder. In Google Drive, use “My Drive” or a folder inside it.": "De app kan niets bewaren in deze map. Gebruik in Google Drive ‘Mijn Drive’ of een map daarin."
 }

@@ -191,7 +191,6 @@
  "macOS rejected this shortcut.": "macOSでこのショートカットを登録できませんでした。",
  "In Finder, ⌥⌘C normally copies the file path. That won’t work while this shortcut is active.": "Finderでは通常、⌥⌘Cでファイルのパス名をコピーします。このショートカットが有効な間は使えません。",
  "Multiple Macs": "複数のMac",
- "Share statistics via iCloud Drive": "統計をiCloud Driveで共有",
  "Export statistics": "統計を書き出す",
  "Save as CSV …": "CSVとして保存…",
  "One row per day, project and model, for Numbers or Excel.": "日、プロジェクト、モデルごとに1行。NumbersやExcelで開けます。",
@@ -238,5 +237,13 @@
  "The Mac clock is fast by %1": "Macの時計は%1進んでいます",
  "The Mac clock is slow by %1": "Macの時計は%1遅れています",
  "%1 left": "残り%1",
- "Full %1": "%1に上限到達"
+ "Full %1": "%1に上限到達",
+ "Share statistics with other Macs": "統計をほかのMacと共有",
+ "Via: %1": "経由：%1",
+ "Choose folder …": "フォルダを選択…",
+ "Use iCloud Drive": "iCloud Driveを使用",
+ "Choose": "選択",
+ "Choose the same folder on every Mac, for example in Google Drive, Dropbox or on a network drive.": "すべてのMacで同じフォルダを選択してください。Google Drive、Dropbox、ネットワークドライブなどを使用できます。",
+ "The folder “%1” can’t be reached right now.": "フォルダ「%1」に現在アクセスできません。",
+ "The app can’t save anything in this folder. In Google Drive, use “My Drive” or a folder inside it.": "このフォルダには保存できません。Google Driveでは「マイドライブ」またはその中のフォルダを使用してください。"
 }

@@ -191,7 +191,6 @@
  "macOS rejected this shortcut.": "macOS odrzucił ten skrót.",
  "In Finder, ⌥⌘C normally copies the file path. That won’t work while this shortcut is active.": "W Finderze ⌥⌘C zwykle kopiuje ścieżkę pliku. Dopóki ten skrót jest aktywny, to nie zadziała.",
  "Multiple Macs": "Kilka Maców",
- "Share statistics via iCloud Drive": "Udostępniaj statystyki przez iCloud Drive",
  "Export statistics": "Eksportuj statystyki",
  "Save as CSV …": "Zachowaj jako CSV…",
  "One row per day, project and model, for Numbers or Excel.": "Jeden wiersz na dzień, projekt i model, do użycia w Numbers lub Excel.",
@@ -238,5 +237,13 @@
  "The Mac clock is fast by %1": "Zegar Maca się spieszy: %1",
  "The Mac clock is slow by %1": "Zegar Maca się spóźnia: %1",
  "%1 left": "za %1",
- "Full %1": "Wyczerpie się %1"
+ "Full %1": "Wyczerpie się %1",
+ "Share statistics with other Macs": "Udostępniaj statystyki innym Macom",
+ "Via: %1": "Przez: %1",
+ "Choose folder …": "Wybierz folder…",
+ "Use iCloud Drive": "Użyj iCloud Drive",
+ "Choose": "Wybierz",
+ "Choose the same folder on every Mac, for example in Google Drive, Dropbox or on a network drive.": "Wybierz ten sam folder na każdym Macu, na przykład w Google Drive, Dropboxie lub na dysku sieciowym.",
+ "The folder “%1” can’t be reached right now.": "Folder „%1” jest teraz niedostępny.",
+ "The app can’t save anything in this folder. In Google Drive, use “My Drive” or a folder inside it.": "Aplikacja nie może niczego zapisać w tym folderze. W Google Drive użyj folderu „Mój dysk” lub folderu w nim."
 }

@@ -34,6 +34,7 @@ enum LogicTests {
         sessionLine()
         internetTime()
         wrongClock()
+        syncFolders()
         grantedReset()
         languages()
         MainActor.assumeIsolated { languageChoice(); ownIdeas() }
@@ -307,6 +308,23 @@ enum LogicTests {
         // Schlief der Mac über den normalen Wochen-Reset, ist das kein Sonder-Reset.
         let asleep = [point(-60, 80), point(-1, 40), point(0, 40)]
         check(Forecast.make(for: week(40, hours: 120), history: asleep, now: now) == Forecast.make(for: week(40, hours: 120), history: [], now: now), "Normaler Wochen-Reset ändert die Prognose nicht")
+    }
+
+    static func syncFolders() {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("claude-nutzung-test-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: root) }
+        let drive = root.appendingPathComponent("Drive")
+        try? fm.createDirectory(at: drive, withIntermediateDirectories: true)
+        let inner = drive.appendingPathComponent("Claude Nutzung")
+        check((try? CloudSync.folder(drive.path))?.path == inner.path, "Abgleich: Unterordner im gewählten Ordner")
+        check((try? CloudSync.prepare(drive.path)) != nil && (try? fm.contentsOfDirectory(atPath: inner.path)) == [], "Abgleich: Ordner beschreibbar, nichts bleibt liegen")
+        check((try? CloudSync.folder(inner.path))?.path == inner.path, "Abgleich: Unterordner direkt gewählt")
+        let missing = root.appendingPathComponent("Weg").path
+        check((try? CloudSync.prepare(missing)) == nil && !fm.fileExists(atPath: missing), "Abgleich: fehlendes Laufwerk wird nicht angelegt")
+        check(CloudSync.displayName("/Users/a/Library/CloudStorage/GoogleDrive-a@b.c/Meine Ablage") == "Google Drive, Meine Ablage"
+                && CloudSync.displayName("/Users/a/Library/CloudStorage/Dropbox") == "Dropbox"
+                && CloudSync.displayName("/Volumes/NAS") == "NAS" && CloudSync.displayName("") == "iCloud Drive", "Abgleich: kurzer Name ohne E-Mail-Adresse")
     }
 
     static func wrongClock() {

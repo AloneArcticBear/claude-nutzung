@@ -246,6 +246,8 @@ final class Settings: ObservableObject {
     }
     @Published var announceReset: Bool { didSet { save("announceReset", announceReset) } }
     @Published var syncEnabled: Bool { didSet { save("syncEnabled", syncEnabled) } }
+    /// Ordner für den Abgleich, leer steht für iCloud Drive.
+    @Published var syncFolder: String { didSet { save("syncFolder", syncFolder) } }
     @Published var tintSymbol: Bool { didSet { save("tintSymbol", tintSymbol) } }
     @Published var tintPercent: Bool { didSet { save("tintPercent", tintPercent) } }
     @Published var intervalMinutes: Int { didSet { save("intervalMinutes", intervalMinutes) } }
@@ -289,6 +291,7 @@ final class Settings: ObservableObject {
         }
         language = value("language", .system)
         syncEnabled = flag("syncEnabled", false)
+        syncFolder = defaults.string(forKey: "syncFolder") ?? ""
         tintSymbol = flag("tintSymbol", false)
         tintPercent = flag("tintPercent", true)
         let minutes = defaults.integer(forKey: "intervalMinutes")

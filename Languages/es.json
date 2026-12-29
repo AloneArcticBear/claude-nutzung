@@ -191,7 +191,6 @@
  "macOS rejected this shortcut.": "macOS ha rechazado este atajo.",
  "In Finder, ⌥⌘C normally copies the file path. That won’t work while this shortcut is active.": "En el Finder, ⌥⌘C normalmente copia la ruta del archivo. No funcionará mientras este atajo esté activo.",
  "Multiple Macs": "Varios Mac",
- "Share statistics via iCloud Drive": "Compartir estadísticas mediante iCloud Drive",
  "Export statistics": "Exportar estadísticas",
  "Save as CSV …": "Guardar como CSV…",
  "One row per day, project and model, for Numbers or Excel.": "Una fila por día, proyecto y modelo, para Numbers o Excel.",
@@ -238,5 +237,13 @@
  "The Mac clock is fast by %1": "El reloj del Mac va adelantado: %1",
  "The Mac clock is slow by %1": "El reloj del Mac va atrasado: %1",
  "%1 left": "quedan %1",
- "Full %1": "Se agota %1"
+ "Full %1": "Se agota %1",
+ "Share statistics with other Macs": "Compartir estadísticas con otros Mac",
+ "Via: %1": "Mediante: %1",
+ "Choose folder …": "Elegir carpeta…",
+ "Use iCloud Drive": "Usar iCloud Drive",
+ "Choose": "Elegir",
+ "Choose the same folder on every Mac, for example in Google Drive, Dropbox or on a network drive.": "Elige la misma carpeta en todos los Mac, por ejemplo en Google Drive, Dropbox o en una unidad de red.",
+ "The folder “%1” can’t be reached right now.": "No se puede acceder ahora a la carpeta «%1».",
+ "The app can’t save anything in this folder. In Google Drive, use “My Drive” or a folder inside it.": "La app no puede guardar nada en esta carpeta. En Google Drive, usa «Mi unidad» o una carpeta dentro de ella."
 }

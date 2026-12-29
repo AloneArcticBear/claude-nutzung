@@ -29,6 +29,7 @@ final class UsageStore: ObservableObject {
     private let settings: Settings
     private var intervalObserver: AnyCancellable?
     private var syncObserver: AnyCancellable?
+    private var folderObserver: AnyCancellable?
     private var clockObserver: AnyCancellable?
     private var syncTimer: Timer?
     private var isScanning = false
@@ -131,9 +132,9 @@ final class UsageStore: ObservableObject {
         isScanning = true
         Task {
             let points = history
-            let sync = settings.syncEnabled
+            let sync = settings.syncEnabled, folder = settings.syncFolder
             apply(await Task.detached(priority: .utility) {
-                StatisticsResult.load(history: points, sync: sync)
+                StatisticsResult.load(history: points, sync: sync, folder: folder)
             }.value)
             isScanning = false
             if needsRescan {
@@ -151,7 +152,7 @@ final class UsageStore: ObservableObject {
 
     func loadForPreview() {
         history = History.load()
-        apply(StatisticsResult.load(history: history, sync: settings.syncEnabled))
+        apply(StatisticsResult.load(history: history, sync: settings.syncEnabled, folder: settings.syncFolder))
     }
 
     private func apply(_ result: StatisticsResult) {
@@ -164,6 +165,9 @@ final class UsageStore: ObservableObject {
 
     /// Gleicht auch ab, wenn das Fenster geschlossen bleibt.
     private func startSync() {
+        folderObserver = settings.$syncFolder.removeDuplicates().dropFirst().sink { [weak self] _ in
+            Task { @MainActor in self?.refreshStatistics(force: true) }
+        }
         syncObserver = settings.$syncEnabled.removeDuplicates().sink { [weak self] enabled in
             guard let self else { return }
             syncTimer?.invalidate()

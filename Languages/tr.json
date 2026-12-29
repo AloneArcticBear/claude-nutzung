@@ -191,7 +191,6 @@
  "macOS rejected this shortcut.": "macOS bu kestirmeyi kabul etmedi.",
  "In Finder, ⌥⌘C normally copies the file path. That won’t work while this shortcut is active.": "Finder’da ⌥⌘C normalde dosya yolunu kopyalar. Bu kestirme etkinken bu işlev çalışmaz.",
  "Multiple Macs": "Birden fazla Mac",
- "Share statistics via iCloud Drive": "İstatistikleri iCloud Drive ile paylaş",
  "Export statistics": "İstatistikleri dışa aktar",
  "Save as CSV …": "CSV olarak kaydet…",
  "One row per day, project and model, for Numbers or Excel.": "Gün, proje ve model başına bir satır; Numbers veya Excel için.",
@@ -238,5 +237,13 @@
  "The Mac clock is fast by %1": "Mac saati ileri: %1",
  "The Mac clock is slow by %1": "Mac saati geri: %1",
  "%1 left": "%1 kaldı",
- "Full %1": "Dolma zamanı: %1"
+ "Full %1": "Dolma zamanı: %1",
+ "Share statistics with other Macs": "İstatistikleri diğer Mac’lerle paylaş",
+ "Via: %1": "Konum: %1",
+ "Choose folder …": "Klasör seç…",
+ "Use iCloud Drive": "iCloud Drive kullan",
+ "Choose": "Seç",
+ "Choose the same folder on every Mac, for example in Google Drive, Dropbox or on a network drive.": "Her Mac’te aynı klasörü seçin, örneğin Google Drive, Dropbox veya bir ağ sürücüsünde.",
+ "The folder “%1” can’t be reached right now.": "“%1” klasörüne şu anda ulaşılamıyor.",
+ "The app can’t save anything in this folder. In Google Drive, use “My Drive” or a folder inside it.": "Uygulama bu klasöre kayıt yapamıyor. Google Drive’da “Drive’ım”ı veya içindeki bir klasörü kullanın."
 }

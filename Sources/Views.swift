@@ -64,6 +64,7 @@ final class ViewState: ObservableObject {
     @Published var selectedTime: Date?
     @Published var selectedMonth: String?
     var exportCSV: () -> Void = {}
+    var chooseSyncFolder: () -> Void = {}
 
     init(tab: Tab = .limits) {
         self.tab = tab
@@ -1003,7 +1004,17 @@ struct SettingsView: View {
                 }
             }
             section(tr("Mehrere Macs", "Multiple Macs")) {
-                check(tr("Statistik über iCloud Drive teilen", "Share statistics via iCloud Drive"), $settings.syncEnabled)
+                check(tr("Statistik mit anderen Macs teilen", "Share statistics with other Macs"), $settings.syncEnabled)
+                if settings.syncEnabled {
+                    note(tr("Über: \(CloudSync.displayName(settings.syncFolder))", "Via: \(CloudSync.displayName(settings.syncFolder))"))
+                    HStack {
+                        Button(tr("Ordner wählen …", "Choose folder …")) { state.chooseSyncFolder() }
+                        if !settings.syncFolder.isEmpty {
+                            Button(tr("iCloud Drive nutzen", "Use iCloud Drive")) { settings.syncFolder = "" }
+                        }
+                    }
+                    .controlSize(.small)
+                }
                 if let problem = store.syncError {
                     note(problem, isError: true)
                 } else if settings.syncEnabled {

@@ -20,7 +20,7 @@ Kleine macOS-App für die Menüleiste, die deine Claude-Nutzung anzeigt. Ohne Se
 - Gegenwert: was dieselbe Nutzung über die API etwa gekostet hätte
 - Schätzung, welcher Anteil von claude.ai und anderen Geräten kommt
 - CSV-Export für Numbers oder Excel
-- Auf Wunsch Abgleich der Statistik mit deinen anderen Macs über iCloud Drive
+- Auf Wunsch Abgleich der Statistik mit deinen anderen Macs über iCloud Drive, Google Drive, Dropbox oder einen anderen gemeinsamen Ordner
 - Tastenkürzel, das das Fenster von überall öffnet (⌥⌘C, änderbar)
 - Hinweis auf neue Versionen
 - Erinnert daran, bevor übriges Wochenlimit verfällt, empfiehlt, ab wann sich das Aufbrauchen lohnt, und bietet Aufträge für Claude Code an, die du anpassen kannst
@@ -50,9 +50,9 @@ Nötig sind nur die Xcode Command Line Tools (`xcode-select --install`), nicht X
 
 ## Datenschutz
 
-Ohne den iCloud-Abgleich bleiben alle Statistiken auf dem Mac. Aus den Claude-Code-Protokollen in `~/.claude/projects` wertet die App nur Tokenzahlen, Modell, Zeitpunkt und Projektordner aus, keine Gesprächsinhalte. Verlauf und Tagessummen liegen in `~/Library/Application Support/ClaudeNutzung`.
+Ohne den Abgleich bleiben alle Statistiken auf dem Mac. Aus den Claude-Code-Protokollen in `~/.claude/projects` wertet die App nur Tokenzahlen, Modell, Zeitpunkt und Projektordner aus, keine Gesprächsinhalte. Verlauf und Tagessummen liegen in `~/Library/Application Support/ClaudeNutzung`.
 
-Der Abgleich ist standardmäßig aus. Eingeschaltet legt jeder Mac eine Datei im Ordner „Claude Nutzung“ in deinem iCloud Drive ab. Darin stehen Computername, Zeitpunkte, Modelle, Projektnamen, Tokenzahlen, Gegenwert, Tagessummen und Antwort-IDs, aber keine Gesprächsinhalte. Beim Ausschalten wird die Datei dieses Macs wieder gelöscht.
+Der Abgleich ist standardmäßig aus. Eingeschaltet legt jeder Mac eine Datei im Ordner „Claude Nutzung“ in deinem iCloud Drive ab. Stattdessen kannst du jeden Ordner wählen, den ein anderes Programm abgleicht, etwa Google Drive oder Dropbox, oder ein Netzlaufwerk; auf jedem Mac denselben. Die App meldet sich dafür nirgends an. Darin stehen Computername, Zeitpunkte, Modelle, Projektnamen, Tokenzahlen, Gegenwert, Tagessummen und Antwort-IDs, aber keine Gesprächsinhalte. Beim Ausschalten wird die Datei dieses Macs wieder gelöscht.
 
 Einmal am Tag fragt die App bei GitHub nach der neuesten Version. Dabei werden keine Nutzungsdaten übertragen; abschalten lässt sich das unter „Optionen → Allgemein“.
 

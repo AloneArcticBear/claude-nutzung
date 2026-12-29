@@ -48,7 +48,8 @@ enum Main {
     @MainActor
     private static func stats() -> Int32 {
         let start = Date()
-        let result = StatisticsResult.load(history: History.load(), sync: Settings().syncEnabled)
+        let settings = Settings()
+        let result = StatisticsResult.load(history: History.load(), sync: settings.syncEnabled, folder: settings.syncFolder)
         let statistics = result.statistics
         result.others.forEach { print("Anderer Mac: \($0.name), \($0.updated)") }
         if let problem = result.syncError { print("Abgleich: \(problem)") }
@@ -209,6 +210,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated { self?.viewState.shortcutFailed = !HotKey.shared.register(shortcut) }
         }.store(in: &observers)
         viewState.exportCSV = { [weak self] in self?.exportCSV() }
+        viewState.chooseSyncFolder = { [weak self] in self?.chooseSyncFolder() }
 
         // Hält die Restzeit in der Menüleiste aktuell und erledigt, was nur ab und zu fällig ist.
         let timer = Timer(timeInterval: 15, repeats: true) { [weak self] _ in
@@ -268,6 +270,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSWorkspace.shared.activateFileViewerSelecting([url])
         } catch {
             NSAlert(error: error).runModal()
+        }
+    }
+
+    private func chooseSyncFolder() {
+        closePopover()
+        NSApp.activate(ignoringOtherApps: true)
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = tr("Auswählen", "Choose")
+        panel.message = tr("Wähle auf jedem Mac denselben Ordner, zum Beispiel in Google Drive, Dropbox oder auf einem Netzlaufwerk.",
+                           "Choose the same folder on every Mac, for example in Google Drive, Dropbox or on a network drive.")
+        let clouds = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/CloudStorage")
+        let hasClouds = (try? FileManager.default.contentsOfDirectory(at: clouds, includingPropertiesForKeys: nil, options: .skipsHiddenFiles))?.isEmpty == false
+        panel.directoryURL = !settings.syncFolder.isEmpty ? URL(fileURLWithPath: settings.syncFolder)
+            : hasClouds ? clouds : FileManager.default.homeDirectoryForCurrentUser
+        if panel.runModal() == .OK, let url = panel.url {
+            do {
+                try CloudSync.prepare(url.path)
+                settings.syncFolder = url.path
+            } catch {
+                NSAlert(error: error).runModal()
+            }
+        }
+        // Zurück zu den Optionen, damit man das Ergebnis sieht. Das Schließen von vorhin ist erst kurz nach dem Dialog fertig.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [self] in
+            if !popover.isShown { togglePopover() }
+            viewState.tab = .settings
         }
     }
 
