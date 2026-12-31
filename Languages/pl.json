@@ -268,5 +268,15 @@
  "The new version’s signature is invalid.": "Podpis nowej wersji jest nieprawidłowy.",
  "The app could not be replaced, the old version remains: %1": "Nie udało się zastąpić aplikacji, pozostaje stara wersja: %1",
  "The folder “%1” can’t be reached right now. Until then, you see the last known data.": "Folder „%1” jest teraz niedostępny. Do tego czasu widzisz ostatnie znane dane.",
- "The sync folder isn’t responding. Until then, you see the last known data.": "Folder synchronizacji nie odpowiada. Do tego czasu widzisz ostatnie znane dane."
+ "The sync folder isn’t responding. Until then, you see the last known data.": "Folder synchronizacji nie odpowiada. Do tego czasu widzisz ostatnie znane dane.",
+ "Click a day to see what used so much.": "Kliknij dzień, aby zobaczyć, co zużyło tak dużo.",
+ "Click a rise to see what used so much.": "Kliknij wzrost, aby zobaczyć, co zużyło tak dużo.",
+ "What used so much?": "Co zużyło tak dużo?",
+ "Close": "Zamknij",
+ "Claude Code wasn’t running during this time, so the usage came from claude.ai or another device.": "Claude Code nie był wtedy używany, więc zużycie pochodziło z claude.ai lub innego urządzenia.",
+ "Estimated share of this rise.": "Szacowany udział w tym wzroście.",
+ "The limit didn’t rise here.": "Limit tutaj nie wzrósł.",
+ "Most expensive conversations": "Najdroższe rozmowy",
+ "Value at API prices. The higher it is, the more of your limit was used.": "Wartość według cen API. Im wyższa, tym więcej limitu zużyto.",
+ "Conversations from “%1” appear once it runs version 1.10.": "Rozmowy z „%1” pojawią się, gdy będzie tam działać wersja 1.10."
 }

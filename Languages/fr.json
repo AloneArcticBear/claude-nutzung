@@ -268,5 +268,15 @@
  "The new version’s signature is invalid.": "La signature de la nouvelle version n’est pas valide.",
  "The app could not be replaced, the old version remains: %1": "L’app n’a pas pu être remplacée, l’ancienne version reste en place : %1",
  "The folder “%1” can’t be reached right now. Until then, you see the last known data.": "Le dossier « %1 » est inaccessible pour le moment. En attendant, les dernières données connues sont affichées.",
- "The sync folder isn’t responding. Until then, you see the last known data.": "Le dossier de synchronisation ne répond pas. En attendant, les dernières données connues sont affichées."
+ "The sync folder isn’t responding. Until then, you see the last known data.": "Le dossier de synchronisation ne répond pas. En attendant, les dernières données connues sont affichées.",
+ "Click a day to see what used so much.": "Cliquez sur un jour pour voir ce qui a tant consommé.",
+ "Click a rise to see what used so much.": "Cliquez sur une hausse pour voir ce qui a tant consommé.",
+ "What used so much?": "Qu’est-ce qui a tant consommé ?",
+ "Close": "Fermer",
+ "Claude Code wasn’t running during this time, so the usage came from claude.ai or another device.": "Claude Code n’était pas utilisé à ce moment-là. La consommation venait donc de claude.ai ou d’un autre appareil.",
+ "Estimated share of this rise.": "Part estimée de cette hausse.",
+ "The limit didn’t rise here.": "La limite n’a pas augmenté ici.",
+ "Most expensive conversations": "Conversations les plus chères",
+ "Value at API prices. The higher it is, the more of your limit was used.": "Valeur aux prix de l’API. Plus elle est élevée, plus la limite a été entamée.",
+ "Conversations from “%1” appear once it runs version 1.10.": "Les conversations de « %1 » apparaîtront dès que la version 1.10 y sera installée."
 }

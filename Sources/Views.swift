@@ -44,7 +44,12 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 @MainActor
 final class ViewState: ObservableObject {
     /// Ein Klick auf einen Reiter führt auch aus der Änderungsliste heraus.
-    @Published var tab: Tab { didSet { showsChangelog = false } }
+    @Published var tab: Tab {
+        didSet {
+            showsChangelog = false
+            clickedTime = nil
+        }
+    }
     @Published var page: StatisticsPage = .overview
     /// Tage, 0 steht für die Monatsansicht.
     @Published var range = 7
@@ -52,6 +57,7 @@ final class ViewState: ObservableObject {
         didSet {
             UserDefaults.standard.set(historyHours, forKey: "historyHours")
             selectedTime = nil
+            clickedTime = nil
         }
     }
     @Published var settingsPage: SettingsPage = .display
@@ -63,6 +69,8 @@ final class ViewState: ObservableObject {
     @Published var hoveredCell: [Int]?
     @Published var selectedDay: Date?
     @Published var selectedTime: Date?
+    /// Angeklickte Stelle im Verlauf, zu der die Ursache zu sehen ist.
+    @Published var clickedTime: Date?
     @Published var selectedMonth: String?
     /// Name des Macs, dessen Statistik zu sehen ist. nil steht für alle.
     @Published var mac: String?
@@ -109,8 +117,9 @@ struct UsageView: View {
             Divider()
             footer
         }
+        // Linksbündig, damit ein zu breites Element nicht den ganzen Inhalt verschiebt.
+        .frame(width: 308, alignment: .leading)
         .padding(16)
-        .frame(width: 340)
         // Beim Sprachwechsel alles neu aufbauen.
         .id(Language.active)
     }
@@ -543,11 +552,12 @@ struct StatisticsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Picker(tr("Statistik", "Statistics"), selection: $state.page) {
-                ForEach(StatisticsPage.allCases) { Text($0.title).tag($0) }
+            // In manchen Sprachen passen die vier Namen nur kleiner nebeneinander.
+            ViewThatFits(in: .horizontal) {
+                pagePicker
+                pagePicker.controlSize(.small)
+                pagePicker.controlSize(.mini)
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
             if state.page == .overview {
                 sessionHistory
                 Divider()
@@ -567,6 +577,15 @@ struct StatisticsView: View {
             }
         }
         .onAppear { store.refreshStatistics() }
+    }
+
+    private var pagePicker: some View {
+        Picker(tr("Statistik", "Statistics"), selection: $state.page) {
+            ForEach(StatisticsPage.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
     }
 
     // MARK: Mehrere Macs
@@ -636,6 +655,7 @@ struct StatisticsView: View {
             isDaily ? points.first { $0.date == Calendar.current.startOfDay(for: time) }
                 : points.min { abs($0.date.timeIntervalSince(time)) < abs($1.date.timeIntervalSince(time)) }
         }
+        let rise = state.clickedTime.flatMap { isDaily ? Rise.day($0, in: store.history) : Rise.find(in: store.history, at: $0, hours: hours) }
         Picker(tr("Zeitraum", "Period"), selection: $state.historyHours) {
             ForEach(LinePoint.spans, id: \.self) { span in
                 Text(span <= 24 ? tr("\(span) Std.", "\(span) h") : tr("\(span / 24) Tage", "\(span / 24) days")).tag(span)
@@ -655,6 +675,10 @@ struct StatisticsView: View {
                 .font(.caption).foregroundStyle(.secondary)
         } else {
             Chart {
+                if let rise {
+                    RectangleMark(xStart: .value(tr("Zeit", "Time"), max(rise.start, first)), xEnd: .value(tr("Zeit", "Time"), min(rise.end, last)))
+                        .foregroundStyle(Color.primary.opacity(0.08))
+                }
                 ForEach(isDaily ? points : []) { point in
                     BarMark(x: .value(tr("Tag", "Day"), point.date, unit: .day), y: .value(tr("Prozent", "Percent"), point.percent), width: .fixed(6))
                         .clipShape(UnevenRoundedRectangle(topLeadingRadius: 3, topTrailingRadius: 3))
@@ -696,9 +720,109 @@ struct StatisticsView: View {
                     }
                 }
             }
-            .chartXSelection(value: $state.selectedTime)
+            .chartOverlay { proxy in
+                GeometryReader { geometry in
+                    let left = proxy.plotFrame.map { geometry[$0].minX } ?? 0
+                    Rectangle().fill(.clear).contentShape(Rectangle())
+                        .onContinuousHover { phase in
+                            if case .active(let place) = phase { state.selectedTime = proxy.value(atX: place.x - left) } else { state.selectedTime = nil }
+                        }
+                        .onTapGesture { place in
+                            let time: Date? = proxy.value(atX: place.x - left)
+                            // Ein zweiter Klick auf denselben Anstieg schließt die Erklärung wieder.
+                            if let time, let rise, time >= rise.start, time <= rise.end { state.clickedTime = nil } else { state.clickedTime = time }
+                        }
+                }
+            }
             .frame(height: 100)
+            if state.clickedTime == nil {
+                Text(isDaily ? tr("Klick auf einen Tag, um zu sehen, was so viel verbraucht hat.", "Click a day to see what used so much.")
+                    : tr("Klick auf einen Anstieg, um zu sehen, was so viel verbraucht hat.", "Click a rise to see what used so much."))
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+                causeOf(rise, isDaily: isDaily, showsDay: hours > 24)
+            }
         }
+    }
+
+    // MARK: Ursache eines Anstiegs
+
+    @ViewBuilder
+    private func causeOf(_ rise: Rise?, isDaily: Bool, showsDay: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(tr("Was hat so viel verbraucht?", "What used so much?")).font(.callout).fontWeight(.medium)
+            Spacer()
+            Button { state.clickedTime = nil } label: { Image(systemName: "xmark").font(.caption) }
+                .buttonStyle(.plain).foregroundStyle(.secondary)
+                .accessibilityLabel(tr("Schließen", "Close"))
+        }
+        if let rise {
+            Text(riseText(rise, isDaily: isDaily, showsDay: showsDay)).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+            if let statistics = store.statistics {
+                let cause = Cause(rise: rise, statistics: statistics, estimate: store.estimate, otherAccounts: store.otherAccounts)
+                if cause.parts.isEmpty {
+                    Text(tr("In dieser Zeit lief kein Claude Code. Der Verbrauch kam also von claude.ai oder einem anderen Gerät.",
+                            "Claude Code wasn’t running during this time, so the usage came from claude.ai or another device."))
+                        .font(.caption).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(cause.parts) { part in
+                            if let conversation = part.conversation {
+                                conversationRow(conversation, value: "≈ \(percentText(Double(part.percent)))")
+                            } else {
+                                plainRow(tr("Weitere (\(cause.restCount))", "Others (\(cause.restCount))"), part.percent)
+                            }
+                        }
+                        if let external = cause.external, external > 0 { plainRow(tr("claude.ai und andere Geräte", "claude.ai and other devices"), external) }
+                    }
+                    Text(tr("Geschätzter Anteil an diesem Anstieg.", "Estimated share of this rise.")).font(.caption).foregroundStyle(.secondary)
+                }
+            } else {
+                Text(tr("Protokolle werden ausgewertet …", "Reading logs …")).font(.caption).foregroundStyle(.secondary)
+            }
+        } else {
+            Text(tr("Hier ist das Limit nicht gestiegen.", "The limit didn’t rise here.")).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func riseText(_ rise: Rise, isDaily: Bool, showsDay: Bool) -> String {
+        let day = Date.FormatStyle(locale: appLocale).weekday(.abbreviated).day().month(.abbreviated)
+        let time = Date.FormatStyle(locale: appLocale).hour().minute()
+        let growth = "+\(percentText(rise.percent))"
+        if isDaily { return "\(rise.start.formatted(day)): \(growth)" }
+        let isOneDay = Calendar.current.isDate(rise.start, inSameDayAs: rise.end)
+        let start = showsDay ? "\(rise.start.formatted(day)), \(rise.start.formatted(time))" : rise.start.formatted(time)
+        let end = showsDay && !isOneDay ? "\(rise.end.formatted(day)), \(rise.end.formatted(time))" : rise.end.formatted(time)
+        return "\(start) – \(end): \(growth)"
+    }
+
+    private func plainRow(_ title: String, _ percent: Int) -> some View {
+        HStack {
+            Text(title).foregroundStyle(.secondary)
+            Spacer()
+            Text("≈ \(percentText(Double(percent)))").monospacedDigit()
+        }
+        .font(.caption)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Oben der Titel des Gesprächs, darunter Projekt, Modell und Mac.
+    private func conversationRow(_ conversation: Conversation, value: String, showsDate: Bool = false) -> some View {
+        var details = [conversation.models.prefix(2).joined(separator: ", ") + (conversation.models.count > 2 ? " …" : "")]
+        if conversation.title != nil { details.insert(projectTitle(conversation.project), at: 0) }
+        if macs.count > 1 { details.append(conversation.device) }
+        if showsDate { details.append(conversation.last.formatted(Date.FormatStyle(locale: appLocale).day().month(.abbreviated))) }
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(conversation.title ?? projectTitle(conversation.project)).lineLimit(1).truncationMode(.tail)
+                Text(details.joined(separator: " · ")).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+            Spacer(minLength: 0)
+            Text(value).monospacedDigit().fixedSize()
+        }
+        .font(.caption)
+        .help(conversation.title ?? projectTitle(conversation.project))
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: Tokens
@@ -882,6 +1006,34 @@ struct StatisticsView: View {
             }
         }
         tokenNote
+        conversations(statistics)
+    }
+
+    // MARK: Teuerste Gespräche
+
+    @ViewBuilder
+    private func conversations(_ statistics: TokenStatistics) -> some View {
+        // Einzelne Gespräche sind nur für die letzten 30 Tage bekannt.
+        let count = range == 0 ? 30 : range
+        let top = statistics.topConversations(count)
+        let outdated = store.otherDevices.map(\.name).filter { mac in
+            shownMac ?? mac == mac && statistics.entries.contains { $0.device == mac && $0.session == nil }
+        }
+        if !top.isEmpty || !outdated.isEmpty {
+            Divider()
+            header(tr("Teuerste Gespräche", "Most expensive conversations"), detail: tr("\(count) Tage", "\(count) days"))
+            if !top.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(top.prefix(5)) { conversationRow($0, value: "≈ \(dollars($0.cost))", showsDate: true) }
+                }
+                Text(tr("Gegenwert nach API-Preisen. Je höher, desto mehr vom Limit ging drauf.", "Value at API prices. The higher it is, the more of your limit was used."))
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if let mac = outdated.first {
+                Text(tr("Gespräche von „\(mac)“ erscheinen, sobald dort Version 1.10 läuft.", "Conversations from “\(mac)” appear once it runs version 1.10."))
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     // MARK: Aktivität nach Wochentag und Uhrzeit

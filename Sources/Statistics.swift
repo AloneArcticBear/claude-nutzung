@@ -174,7 +174,7 @@ struct DayTokens: Identifiable, Equatable {
 }
 
 /// Token-Verbrauch aus den lokalen Claude-Code-Protokollen.
-/// Gelesen werden nur Modell, Zeitpunkt und Tokenzahlen, keine Gesprächsinhalte.
+/// Gelesen werden nur Modell, Zeitpunkt, Tokenzahlen und der Titel eines Gesprächs, keine Inhalte.
 struct TokenStatistics: Equatable {
     struct Entry: Equatable {
         let id: String
@@ -186,9 +186,11 @@ struct TokenStatistics: Equatable {
         let deviceID: String
         let tokens: Int
         let cost: Double
+        /// Kennung des Gesprächs. Fehlt bei anderen Macs vor Version 1.10.
+        let session: String?
 
         init(id: String, date: Date, model: String, project: String, device: String,
-             deviceID: String = CloudSync.ownID, tokens: Int, cost: Double) {
+             deviceID: String = CloudSync.ownID, tokens: Int, cost: Double, session: String? = nil) {
             self.id = id
             self.date = date
             day = Calendar.current.startOfDay(for: date)
@@ -198,14 +200,17 @@ struct TokenStatistics: Equatable {
             self.deviceID = deviceID
             self.tokens = tokens
             self.cost = cost
+            self.session = session
         }
     }
 
     let entries: [Entry]
     let scannedAt: Date
+    /// Titel der Gespräche auf diesem Mac nach Kennung.
+    var titles: [String: String] = [:]
 
     func only(_ device: String) -> TokenStatistics {
-        TokenStatistics(entries: entries.filter { $0.device == device }, scannedAt: scannedAt)
+        TokenStatistics(entries: entries.filter { $0.device == device }, scannedAt: scannedAt, titles: titles)
     }
 
     func days(_ count: Int, now: Date = NetworkClock.now) -> [DayTokens] {
@@ -253,27 +258,38 @@ struct TokenStatistics: Equatable {
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/projects")
         // Das Änderungsdatum der Dateien stammt von der Mac-Uhr.
         let oldest = allFiles ? .distantPast : Date().addingTimeInterval(-31 * 86_400)
-        let keys: [URLResourceKey] = [.contentModificationDateKey]
+        let keys: [URLResourceKey] = [.contentModificationDateKey, .creationDateKey]
+        func created(_ file: URL) -> Date { (try? file.resourceValues(forKeys: Set(keys)).creationDate).flatMap { $0 } ?? .distantFuture }
         let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys)?
             .compactMap { $0 as? URL }
             .filter {
                 $0.pathExtension == "jsonl"
                     && (allFiles || (try? $0.resourceValues(forKeys: Set(keys)).contentModificationDate).flatMap { $0 } ?? .distantPast > oldest)
-            } ?? []
+            }
+            // Eine Abzweigung enthält auch die Antworten des ursprünglichen Gesprächs. Sie zählen zum älteren.
+            .map { (url: $0, created: created($0)) }.sorted { ($0.created, $0.url.path) < ($1.created, $1.url.path) }.map(\.url) ?? []
 
         // Eine Antwort steht oft mehrfach im Protokoll, daher zählt jede ID nur einmal.
         var byID: [String: Entry] = [:]
         let device = CloudSync.ownName
         var projectNames: [String: String] = [:]
         let formatter = ISO8601DateFormatter()
-        let marker = Data("\"usage\"".utf8)
+        let marker = Data("\"usage\"".utf8), titleMarker = Data("-title\"".utf8)
+        var titles: [String: String] = [:], ownTitles: [String: String] = [:]
         for file in files {
             guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { continue }
             let folder = projectFolder(of: file, root: root)
             let project = projectNames[folder] ?? projectName(folder: folder, data: data)
             projectNames[folder] = project
             var previous: Date?
-            for line in data.split(separator: 0x0A) where line.range(of: marker) != nil {
+            for line in data.split(separator: 0x0A) {
+                // Titel stehen in eigenen, kurzen Zeilen. Der letzte gilt, ein selbst vergebener hat Vorrang.
+                if line.count < 2000, line.range(of: titleMarker) != nil,
+                   let object = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any], let session = object["sessionId"] as? String {
+                    if object["type"] as? String == "ai-title" { titles[session] = object["aiTitle"] as? String }
+                    if object["type"] as? String == "custom-title" { ownTitles[session] = object["customTitle"] as? String }
+                }
+                guard line.range(of: marker) != nil else { continue }
                 autoreleasepool {
                     guard let object = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any],
                           object["type"] as? String == "assistant",
@@ -295,12 +311,13 @@ struct TokenStatistics: Equatable {
                     if tokens > known?.tokens ?? 0 || isClearer {
                         byID[id] = Entry(id: id, date: date, model: displayName(model),
                                          project: project, device: device, tokens: tokens,
-                                         cost: UsageWeight.cost(model: model, usage: usage))
+                                         cost: UsageWeight.cost(model: model, usage: usage), session: known?.session ?? object["sessionId"] as? String)
                     }
                 }
             }
         }
-        return TokenStatistics(entries: Array(byID.values), scannedAt: now)
+        return TokenStatistics(entries: Array(byID.values), scannedAt: now,
+                               titles: titles.merging(ownTitles) { $1 }.filter { !$0.value.isEmpty })
     }
 
     private static func projectFolder(of file: URL, root: URL) -> String {

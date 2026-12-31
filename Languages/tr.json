@@ -268,5 +268,15 @@
  "The new version’s signature is invalid.": "Yeni sürümün imzası geçersiz.",
  "The app could not be replaced, the old version remains: %1": "Uygulama değiştirilemedi, eski sürüm kalıyor: %1",
  "The folder “%1” can’t be reached right now. Until then, you see the last known data.": "“%1” klasörüne şu anda ulaşılamıyor. O zamana kadar bilinen son verileri görürsünüz.",
- "The sync folder isn’t responding. Until then, you see the last known data.": "Eşitleme klasörü yanıt vermiyor. O zamana kadar bilinen son verileri görürsünüz."
+ "The sync folder isn’t responding. Until then, you see the last known data.": "Eşitleme klasörü yanıt vermiyor. O zamana kadar bilinen son verileri görürsünüz.",
+ "Click a day to see what used so much.": "Neyin bu kadar çok harcadığını görmek için bir güne tıklayın.",
+ "Click a rise to see what used so much.": "Neyin bu kadar çok harcadığını görmek için bir yükselişe tıklayın.",
+ "What used so much?": "Bu kadar çok ne harcadı?",
+ "Close": "Kapat",
+ "Claude Code wasn’t running during this time, so the usage came from claude.ai or another device.": "Bu sürede Claude Code kullanılmadı; kullanım claude.ai’den veya başka bir cihazdan geldi.",
+ "Estimated share of this rise.": "Bu yükselişteki tahmini pay.",
+ "The limit didn’t rise here.": "Limit burada yükselmedi.",
+ "Most expensive conversations": "En pahalı sohbetler",
+ "Value at API prices. The higher it is, the more of your limit was used.": "API fiyatlarıyla değer. Ne kadar yüksekse limitin o kadar çoğu kullanıldı.",
+ "Conversations from “%1” appear once it runs version 1.10.": "“%1” üzerindeki sohbetler, orada sürüm 1.10 çalışınca görünür."
 }

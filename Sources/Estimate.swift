@@ -50,8 +50,13 @@ struct UsageEstimate {
         var externalPercent: Int { Self.rounded(external) }
         /// Anteile der Macs in Prozent, dahinter der Rest. Auf 5 gerundet und so verteilt, dass es zusammen 100 ergibt.
         func percents(_ macs: [String]) -> [Int] {
-            let parts = macs.map { (part($0)?.fraction ?? 0) * 20 }
-            let values = parts + [max(20 - parts.reduce(0, +), 0)]
+            let parts = macs.map { part($0)?.fraction ?? 0 }
+            return Self.distribute(parts + [max(1 - parts.reduce(0, +), 0)])
+        }
+
+        /// Anteile, die zusammen 1 ergeben, als Prozent in 5er-Schritten mit der Summe 100.
+        static func distribute(_ fractions: [Double]) -> [Int] {
+            let values = fractions.map { $0 * 20 }
             var steps = values.map { Int(($0 + 1e-9).rounded(.down)) }
             let order = values.indices.sorted { values[$0] - Double(steps[$0]) > values[$1] - Double(steps[$1]) }
             for index in order.prefix(max(20 - steps.reduce(0, +), 0)) { steps[index] += 1 }
@@ -136,6 +141,14 @@ struct UsageEstimate {
         }
         return Share(external: external / total, devices: devices.map { .init(device: $0.key, fraction: $0.value / total) }
             .sorted { ($1.fraction, $0.device) < ($0.fraction, $1.device) })
+    }
+
+    /// Anteil außerhalb von Claude Code in einem kurzen Zeitraum. nil bei zu wenig Daten.
+    func external(from start: Date, to end: Date) -> Double? {
+        let selected = intervals.filter { $0.end > start && $0.end <= end }
+        let rise = selected.reduce(0) { $0 + $1.rise }
+        guard rise >= Self.segmentPercent, let percentPerCost else { return nil }
+        return 1 - min(selected.reduce(0) { $0 + $1.cost } * percentPerCost / rise, 1)
     }
 
     private static func isNewWindow(_ old: HistoryPoint, _ new: HistoryPoint) -> Bool {

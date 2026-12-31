@@ -268,5 +268,15 @@
  "The new version’s signature is invalid.": "新しいバージョンの署名が無効です。",
  "The app could not be replaced, the old version remains: %1": "アプリを置き換えられませんでした。以前のバージョンのままです：%1",
  "The folder “%1” can’t be reached right now. Until then, you see the last known data.": "フォルダ「%1」に現在アクセスできません。それまでは最後に取得したデータを表示します。",
- "The sync folder isn’t responding. Until then, you see the last known data.": "共有フォルダが応答しません。それまでは最後に取得したデータを表示します。"
+ "The sync folder isn’t responding. Until then, you see the last known data.": "共有フォルダが応答しません。それまでは最後に取得したデータを表示します。",
+ "Click a day to see what used so much.": "日をクリックすると、何が多く使ったかを確認できます。",
+ "Click a rise to see what used so much.": "上昇部分をクリックすると、何が多く使ったかを確認できます。",
+ "What used so much?": "何が多く使ったのか？",
+ "Close": "閉じる",
+ "Claude Code wasn’t running during this time, so the usage came from claude.ai or another device.": "この時間はClaude Codeが使われていないため、claude.aiまたは別のデバイスによる使用です。",
+ "Estimated share of this rise.": "この上昇に占める推定割合。",
+ "The limit didn’t rise here.": "ここでは上限の使用率は上がっていません。",
+ "Most expensive conversations": "最も高額な会話",
+ "Value at API prices. The higher it is, the more of your limit was used.": "API価格での換算額です。高いほど上限を多く使っています。",
+ "Conversations from “%1” appear once it runs version 1.10.": "「%1」の会話は、そちらでバージョン1.10が動作すると表示されます。"
 }

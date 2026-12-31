@@ -38,6 +38,7 @@ enum LogicTests {
         internetTime()
         wrongClock()
         syncFolders()
+        causes()
         sharedHistory()
         grantedReset()
         languages()
@@ -514,6 +515,65 @@ enum LogicTests {
         check(CloudSync.displayName("/Users/a/Library/CloudStorage/GoogleDrive-a@b.c/Meine Ablage") == "Google Drive, Meine Ablage"
                 && CloudSync.displayName("/Users/a/Library/CloudStorage/Dropbox") == "Dropbox"
                 && CloudSync.displayName("/Volumes/NAS") == "NAS" && CloudSync.displayName("") == "iCloud Drive", "Abgleich: kurzer Name ohne E-Mail-Adresse")
+    }
+
+    static func causes() {
+        func point(_ minute: Double, _ session: Double, reset: Double = 200) -> HistoryPoint {
+            HistoryPoint(date: after(minute), session: session, week: nil, sessionReset: after(reset))
+        }
+        // Flach, steiler Anstieg, Pause, kleiner Anstieg, Reset, neuer Anstieg
+        let history = [point(0, 10), point(5, 10), point(10, 20), point(15, 35), point(20, 40), point(25, 40), point(60, 40),
+                       point(65, 42), point(205, 5, reset: 500), point(210, 9, reset: 500)]
+        let rise = Rise.find(in: history, at: after(12), hours: 6)
+        check(rise == Rise(start: after(5), end: after(20), percent: 30), "Ursache: ganzer Anstieg wird erkannt")
+        check(Rise.find(in: history, at: after(28), hours: 6) == rise, "Ursache: Klick knapp daneben reicht")
+        check(Rise.find(in: history, at: after(64), hours: 6)?.percent == 2, "Ursache: Pause trennt zwei Anstiege")
+        check(Rise.find(in: history, at: after(120), hours: 6) == nil && Rise.find(in: [], at: now, hours: 6) == nil, "Ursache: flache Stelle")
+        check(Rise.find(in: history, at: after(208), hours: 6) == Rise(start: after(200), end: after(210), percent: 9),
+              "Ursache: nach dem Reset zählt nur das neue Fenster")
+        check(Rise.find(in: [point(0, 45), point(2, 43), point(4, 44)], at: after(3), hours: 6)?.percent == 1, "Ursache: Korrektur ist kein Reset")
+        check(Rise.day(after(12), in: history).map { $0.percent >= 30 } == true, "Ursache: ganzer Tag")
+
+        func used(_ id: String, _ minute: Double, _ cost: Double, _ session: String?, model: String = "Opus 5.6", device: String = "A") -> TokenStatistics.Entry {
+            TokenStatistics.Entry(id: id, date: after(minute), model: model, project: "app", device: device, deviceID: device, tokens: 100, cost: cost, session: session)
+        }
+        let entries = [used("1", 5, 99, "alt"), used("2", 6, 6, "x"), used("3", 20, 1, "x", model: "Haiku 5.5"), used("4", 12, 3, "y", device: "B"),
+                       used("5", 21, 99, "neu"), used("6", 9, 50, "fremd", device: "C")]
+        let statistics = TokenStatistics(entries: entries, scannedAt: now, titles: ["x": "Titel"])
+        let cause = Cause(rise: rise!, statistics: statistics, estimate: nil, otherAccounts: ["C"])
+        check(cause.parts.map(\.percent) == [70, 30] && cause.external == nil, "Ursache: nur die Zeit des Anstiegs, ohne fremdes Konto")
+        check(cause.parts[0].conversation?.title == "Titel" && cause.parts[0].conversation?.models == ["Opus 5.6", "Haiku 5.5"], "Ursache: Titel und Modelle")
+        let many = TokenStatistics(entries: (0..<9).map { used("\($0)", 10, 1, "s\($0)") }, scannedAt: now)
+        let split = Cause(rise: rise!, statistics: many, estimate: nil, otherAccounts: [])
+        check(split.parts.count == 5 && split.restCount == 5 && split.parts.reduce(0) { $0 + $1.percent } == 100, "Ursache: Rest zusammengefasst, Summe 100")
+        check(Cause(rise: rise!, statistics: TokenStatistics(entries: [], scannedAt: now), estimate: nil, otherAccounts: []).parts.isEmpty, "Ursache: ohne Claude Code")
+        let top = TokenStatistics(entries: entries + [used("7", 1, 500, nil)], scannedAt: now).topConversations(7, now: now)
+        check(top.first?.cost == 99 && !top.contains { $0.cost == 500 }, "Gespräche: teuerstes zuerst, ohne Kennung nicht dabei")
+
+        // Titel, Subagenten und Abzweigungen aus echten Dateien
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("claude-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        func log(_ name: String, _ lines: [String]) {
+            let url = root.appendingPathComponent("-p/\(name).jsonl")
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+            usleep(20_000)
+        }
+        func answer(_ id: String, _ session: String) -> String {
+            #"{"type":"assistant","sessionId":"\#(session)","timestamp":"2027-01-15T08:00:00.000Z","message":{"id":"\#(id)","model":"claude-opus-5-6","usage":{"input_tokens":5}}}"#
+        }
+        log("z", [#"{"type":"ai-title","aiTitle":"Alt","sessionId":"z"}"#, answer("a", "z"), #"{"type":"custom-title","customTitle":"Mein Titel","sessionId":"z"}"#,
+                  #"{"type":"ai-title","aiTitle":"Neu","sessionId":"z"}"#])
+        log("z/subagents/s", [answer("b", "z")])
+        log("a", [answer("a", "a"), answer("c", "a")])
+        setenv("CLAUDE_USAGE_PROJECTS", root.path, 1)
+        let scanned = TokenStatistics.scan(now: now, allFiles: true)
+        unsetenv("CLAUDE_USAGE_PROJECTS")
+        let sessions = Dictionary(uniqueKeysWithValues: scanned.entries.map { ($0.id, $0.session) })
+        check(scanned.titles == ["z": "Mein Titel"], "Gespräche: eigener Titel hat Vorrang")
+        check(sessions == ["a": "z", "b": "z", "c": "a"], "Gespräche: Subagent und Abzweigung richtig zugeordnet")
+        let old = #"{"id":"1","date":0,"model":"m","project":"p","tokens":1,"cost":1}"#
+        check((try? JSONDecoder().decode(CloudSync.Record.self, from: Data(old.utf8)))?.session == nil, "Gespräche: ältere Dateien bleiben lesbar")
     }
 
     static func wrongClock() {

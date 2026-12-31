@@ -161,6 +161,7 @@ enum Main {
         if let range = UserDefaults.standard.string(forKey: "previewRange").flatMap(Int.init) { state.range = range }
         if let page = UserDefaults.standard.string(forKey: "previewPage").flatMap(StatisticsPage.init) { state.page = page }
         if let page = UserDefaults.standard.string(forKey: "previewPage").flatMap(SettingsPage.init) { state.settingsPage = page }
+        state.clickedTime = (UserDefaults.standard.object(forKey: "previewClick") as? String).flatMap(Double.init).map { NetworkClock.now.addingTimeInterval(-$0 * 3600) }
         state.showsIdeas = UserDefaults.standard.bool(forKey: "previewIdeas")
         state.showsChangelog = UserDefaults.standard.bool(forKey: "previewChangelog")
         state.editedIdea = UserDefaults.standard.object(forKey: "previewEdit") == nil ? nil : UserDefaults.standard.integer(forKey: "previewEdit")

@@ -20,6 +20,8 @@ enum CloudSync {
         let project: String
         let tokens: Int
         let cost: Double
+        /// Nur die Kennung, der Titel bleibt auf dem Mac. Fehlt vor Version 1.10.
+        var session: String?
     }
 
     struct File: Codable, Equatable {
@@ -176,7 +178,7 @@ enum CloudSync {
             for record in file.records
             where now.timeIntervalSince(record.date) < maxAge && known.insert(record.id).inserted {
                 result.append(.init(id: record.id, date: record.date, model: record.model, project: record.project,
-                                    device: file.device.name, deviceID: file.device.id, tokens: record.tokens, cost: record.cost))
+                                    device: file.device.name, deviceID: file.device.id, tokens: record.tokens, cost: record.cost, session: record.session))
             }
         }
         return result
@@ -184,7 +186,7 @@ enum CloudSync {
 
     private static func write(_ entries: [TokenStatistics.Entry], _ archive: Archive, to folder: URL, now: Date) throws {
         let records = entries.filter { now.timeIntervalSince($0.date) < maxAge }.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
-            .map { Record(id: $0.id, date: $0.date, model: $0.model, project: $0.project, tokens: $0.tokens, cost: $0.cost) }
+            .map { Record(id: $0.id, date: $0.date, model: $0.model, project: $0.project, tokens: $0.tokens, cost: $0.cost, session: $0.session) }
         let url = folder.appendingPathComponent("\(ownID).json")
         // Unverändertes höchstens einmal pro Stunde neu hochladen.
         if let old = decode(url), old.records == records, old.days == archive.days, old.device.name == ownName,
@@ -332,7 +334,7 @@ struct StatisticsResult {
         if !sync { problem = cleanup }
         let foreign = Set(others.filter { $0.history.flatMap(history.isSameAccount) == false }.map(\.device.id))
         let shared = others.filter { $0.history.flatMap(history.isSameAccount) == true }.compactMap(\.history)
-        return StatisticsResult(statistics: TokenStatistics(entries: entries, scannedAt: own.scannedAt),
+        return StatisticsResult(statistics: TokenStatistics(entries: entries, scannedAt: own.scannedAt, titles: own.titles),
                                 longTerm: LongTerm(own: archive, others: others, entries: entries, now: own.scannedAt),
                                 estimate: UsageEstimate(history: history.filled(with: shared, now: own.scannedAt),
                                                         // Ein anderes Konto belastet dieses Limit nicht.

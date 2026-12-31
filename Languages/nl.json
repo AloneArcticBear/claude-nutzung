@@ -268,5 +268,15 @@
  "The new version’s signature is invalid.": "De handtekening van de nieuwe versie is ongeldig.",
  "The app could not be replaced, the old version remains: %1": "De app kon niet worden vervangen, de oude versie blijft staan: %1",
  "The folder “%1” can’t be reached right now. Until then, you see the last known data.": "De map ‘%1’ is nu niet bereikbaar. Tot die tijd zie je de laatst bekende gegevens.",
- "The sync folder isn’t responding. Until then, you see the last known data.": "De synchronisatiemap reageert niet. Tot die tijd zie je de laatst bekende gegevens."
+ "The sync folder isn’t responding. Until then, you see the last known data.": "De synchronisatiemap reageert niet. Tot die tijd zie je de laatst bekende gegevens.",
+ "Click a day to see what used so much.": "Klik op een dag om te zien wat zoveel heeft verbruikt.",
+ "Click a rise to see what used so much.": "Klik op een stijging om te zien wat zoveel heeft verbruikt.",
+ "What used so much?": "Wat heeft zoveel verbruikt?",
+ "Close": "Sluiten",
+ "Claude Code wasn’t running during this time, so the usage came from claude.ai or another device.": "Claude Code werd toen niet gebruikt, dus het verbruik kwam van claude.ai of een ander apparaat.",
+ "Estimated share of this rise.": "Geschat aandeel in deze stijging.",
+ "The limit didn’t rise here.": "De limiet is hier niet gestegen.",
+ "Most expensive conversations": "Duurste gesprekken",
+ "Value at API prices. The higher it is, the more of your limit was used.": "Waarde tegen API-prijzen. Hoe hoger, hoe meer van je limiet is gebruikt.",
+ "Conversations from “%1” appear once it runs version 1.10.": "Gesprekken van ‘%1’ verschijnen zodra daar versie 1.10 draait."
 }
